@@ -864,6 +864,10 @@ class MiniApp(unittest.TestCase):
         self.assertEqual({k: v for k, v in lista[0].items() if k != "criada"},
                          {"evento": 18349164, "odds": [5031215398, 7], "jogo": "A x B", "casas": ["BR365"], "odd": 1.5, "pernas": [{"mercado": "Ambas marcam", "escolha": "Sim"}]})
         self.assertEqual([grupo(x)[0] for x in ("x", None)], [401, 401])
+        with closing(self.banco()) as db:  # cliente com a banca liberada tambem nao ve
+            app.liberar(db, 4, "Ana", None)
+        c = json.loads(self.pedir("/api/extensao", {}, assinar(4))[1])["codigo"]
+        self.assertEqual(grupo(base64.urlsafe_b64decode(c + "=" * (-len(c) % 4)).decode().split("|")[1]), (403, None))
 
     def test_clientes(self):
         def g(caminho, quem=3, **d):

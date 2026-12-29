@@ -493,9 +493,9 @@ def criar_servidor(banco, token, cfg, membro, porta=PORTA):
                     with closing(banco()) as db:
                         self.responder(200, dados(db, u, cfg))
             elif caminho == "/api/grupo":
-                if self.da_extensao() is not None:
+                if (u := self.da_extensao()) is not None:  # uso pessoal: so o codigo do dono, nunca o de um cliente
                     with closing(banco()) as db:
-                        self.responder(200, {"grupo": do_grupo(db)})
+                        self.responder(200, {"grupo": do_grupo(db)}) if e_dono(db, u) else self.responder(403, {"erro": "Só para o dono do grupo"})
             else:
                 self.responder(404, {"erro": "Não existe"})
 
