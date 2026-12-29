@@ -10,6 +10,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
@@ -839,6 +840,44 @@ class MiniApp(unittest.TestCase):
         self.assertEqual([ler(c, casa="BR365", saldo=7)[0] for c in (chave, nova)], [401, 200])
         self.assertEqual(json.loads(self.pedir("/api/desligar", {})[1])["banca"]["extensao"], False)
         self.assertEqual(ler(nova, casa="BR365", saldo=7)[0], 401)
+
+    @unittest.skipUnless((Path(app.__file__).parent / "planilha").exists(), "a extensao nao vai para o servidor")
+    def test_planilha_tem_todas_as_casas_do_grupo(self):
+        pasta = Path(app.__file__).parent / "planilha"
+        casas = (pasta / "contas.js").read_text(encoding="utf-8").split("const CASAS = {")[1].split("\n};")[0]
+        sites = json.dumps(json.loads((pasta / "manifest.json").read_text(encoding="utf-8"))["content_scripts"])
+        for c in CFG["casas"]:
+            self.assertRegex(casas, rf"(?m)^  '?{c}'?: ", "casa nova no grupo: inclua na planilha/")
+            self.assertIn(f"https://*.{valor.site(c).split('//')[1]}/*", sites)
+
+    def test_odds_do_grupo_para_a_extensao(self):
+        self.addCleanup(setattr, app, "url", app.url)
+        app.url = "https://a.trycloudflare.com"
+        with closing(self.banco()) as db:
+            db.execute("UPDATE apostas SET chave='18349164:5031215398,7@BR365' WHERE id=1")
+            for i, chave, casas, dias in ((5, "9:8@Betou", "Betou", 40), (6, "9:j7:btts|yes|", "Jogada7", 0)):
+                db.execute("""INSERT INTO apostas(id,chave,criada,inicio,jogo,pernas,casas,odd,rec,stake,msg) VALUES(?,?,?,?,'C vs. D','[]',?,2,'cheia',50,9)""",
+                           (i, chave, (bot.agora() - timedelta(days=dias)).isoformat(), bot.agora().isoformat(), casas))
+            db.commit()
+        def grupo(chave):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(self.base + "/api/grupo", headers={"X-Extensao": chave} if chave else {})) as x:
+                    return x.status, json.load(x)["grupo"]
+            except urllib.error.HTTPError as e:
+                with e:
+                    return e.code, None
+        c = json.loads(self.pedir("/api/extensao", {})[1])["codigo"]
+        chave = base64.urlsafe_b64decode(c + "=" * (-len(c) % 4)).decode().split("|")[1]
+        codigo, lista = grupo(chave)
+        self.assertEqual((codigo, len(lista)), (200, 2))  # so o que saiu no grupo, no mes
+        self.assertEqual((lista[1]["evento"], lista[1]["odds"], lista[1]["casas"]), (9, ["j7:btts|yes|"], ["Jogada7"]))
+        self.assertEqual({k: v for k, v in lista[0].items() if k != "criada"},
+                         {"evento": 18349164, "odds": [5031215398, 7], "jogo": "A x B", "casas": ["BR365"], "odd": 1.5, "pernas": [{"mercado": "Ambas marcam", "escolha": "Sim"}]})
+        self.assertEqual([grupo(x)[0] for x in ("x", None)], [401, 401])
+        with closing(self.banco()) as db:  # cliente com a banca liberada tambem nao ve
+            app.liberar(db, 4, "Ana", None)
+        c = json.loads(self.pedir("/api/extensao", {}, assinar(4))[1])["codigo"]
+        self.assertEqual(grupo(base64.urlsafe_b64decode(c + "=" * (-len(c) % 4)).decode().split("|")[1]), (403, None))
 
     def test_clientes(self):
         def g(caminho, quem=3, **d):
