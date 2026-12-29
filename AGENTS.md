@@ -74,7 +74,7 @@ anterior em `~/copias`, troca os arquivos, reinicia e volta sozinho se o bot nã
 | `config.json` | casas, valor da aposta, chances e hora do placar |
 | `bot.py` | grupo do Telegram: abas (`TOPICOS`), textos, alertas (`vale_avisar`), resultados e tabela |
 | `valor.py`, `jogada7.py` | leitura das odds nas casas e cálculo de valor |
-| `resultados.py` | green e red pela ESPN |
+| `resultados.py` | green e red pela ESPN, com o LiveScore de reserva no futebol |
 | `cartao.py`, `casas/`, `fontes/` | imagens dos cartões |
 | `app.py`, `app.html` | mini app, banca e clientes |
 | `extensao/` | extensão do navegador que lê o saldo; não vai para o servidor |
