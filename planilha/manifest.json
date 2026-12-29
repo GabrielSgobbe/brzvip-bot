@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "BRZVIP - Minhas apostas",
+  "version": "1.0",
+  "description": "Lê o histórico de apostas das casas em que você já está logado, compara com o grupo e monta a planilha do dia. Não vê senha e não aposta.",
+  "icons": {"128": "logo.png"},
+  "action": {"default_title": "Minhas apostas"},
+  "permissions": ["storage", "scripting"],
+  "host_permissions": ["https://*.trycloudflare.com/*"],
+  "optional_host_permissions": ["https://*/*"],
+  "background": {"service_worker": "fundo.js"},
+  "content_scripts": [
+    {
+      "matches": ["https://*.br365.cyou/*", "https://*.br365.xyz/*", "https://*.br365.io/*", "https://*.99play.io/*", "https://*.velvetspin.fun/*", "https://*.velvetspin.live/*", "https://*.beetou.fun/*", "https://*.betou.fun/*", "https://*.betarobet.com/*", "https://*.betaro.co/*"],
+      "js": ["gancho.js"], "world": "MAIN", "run_at": "document_start"
+    },
+    {
+      "matches": ["https://*.br365.cyou/*", "https://*.br365.xyz/*", "https://*.br365.io/*", "https://*.99play.io/*", "https://*.velvetspin.fun/*", "https://*.velvetspin.live/*", "https://*.beetou.fun/*", "https://*.betou.fun/*", "https://*.betarobet.com/*", "https://*.betaro.co/*"],
+      "js": ["ponte.js"], "run_at": "document_start"
+    }
+  ]
+}

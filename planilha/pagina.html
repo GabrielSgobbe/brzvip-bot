@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Minhas apostas · BRZVIP</title>
+<link rel="icon" href="logo.png">
+<style>
+  :root { color-scheme: dark; --fundo: #141414; --bloco: #1f1f1f; --linha: #333; --texto: #f2f2f2; --fraco: #a8a8a8; --verde: #4cc38a; --vermelho: #f2777a; --amarelo: #e5b454; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fundo); color: var(--texto); font: 15px/1.45 system-ui, sans-serif; }
+  main { max-width: 1160px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 20px; }
+  h1 { font-size: 22px; margin: 0; flex: 1; min-width: 180px; }
+  h2 { font-size: 16px; margin: 32px 0 10px; }
+  button, select, input { font: inherit; color: inherit; background: var(--bloco); border: 1px solid var(--linha); border-radius: 8px; padding: 9px 14px; }
+  button { cursor: pointer; } button:hover { border-color: #666; } button:disabled { opacity: .5; cursor: default; }
+  button.pri { background: var(--texto); color: #141414; border-color: var(--texto); font-weight: 600; }
+  :focus-visible { outline: 2px solid var(--texto); outline-offset: 2px; }
+  #numeros { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  #numeros div { background: var(--bloco); border-radius: 10px; padding: 14px 16px; }
+  #numeros span { display: block; color: var(--fraco); font-size: 13px; } #numeros b { font-size: 21px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #numeros small { display: block; color: var(--fraco); }
+  .rolar { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; } th { text-align: left; color: var(--fraco); font-weight: 500; font-size: 13px; }
+  th, td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--linha); vertical-align: top; }
+  .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td small { display: block; color: var(--fraco); }
+  .green, .maior { color: var(--verde); } .red, .menor { color: var(--vermelho); } .pendente, .fora { color: var(--amarelo); } .fraco, .nada { color: var(--fraco); }
+  #casas { list-style: none; margin: 0; padding: 0; } #casas li, #perdidas li { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 9px 0; border-bottom: 1px solid var(--linha); }
+  #casas b { min-width: 100px; } #casas span { flex: 1; } a { color: inherit; }
+  #perdidas { list-style: none; margin: 8px 0 0; padding: 0; } summary { cursor: pointer; margin-top: 28px; }
+  form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } form input { flex: 1; min-width: 220px; }
+  #aviso { min-height: 1.5em; margin: 14px 0; }
+  [hidden] { display: none !important; }
+</style>
+<main>
+  <header>
+    <h1>Minhas apostas</h1>
+    <select id="dia" aria-label="Dia"></select>
+    <button id="copiar">Copiar para a planilha</button>
+    <button id="atualizar" class="pri">Atualizar tudo</button>
+  </header>
+  <section id="numeros" aria-label="Resumo"></section>
+  <p id="aviso" role="status"></p>
+  <div class="rolar"><table id="tabela">
+    <thead><tr><th>Casa</th><th>Aposta</th><th class="n">Odd</th><th class="n">Valor</th><th>Resultado</th><th class="n">Voltou</th><th class="n">Lucro</th><th>No grupo</th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+  <details id="fora" hidden><summary></summary><ul id="perdidas"></ul></details>
+  <h2>Casas</h2>
+  <ul id="casas"></ul>
+  <form id="endereco"><input id="novo" type="text" aria-label="Endereço novo da casa" placeholder="A casa mudou de endereço? Cole aqui"><button>Salvar endereço</button></form>
+  <h2>Ligação com o grupo</h2>
+  <p id="ligado" class="fraco"></p>
+  <form id="ligar"><input id="codigo" type="password" autocomplete="off" aria-label="Código da extensão" placeholder="Código da extensão, gerado na banca do app"><button>Ligar</button></form>
+</main>
+<script src="contas.js"></script>
+<script src="pagina.js"></script>
+</html>

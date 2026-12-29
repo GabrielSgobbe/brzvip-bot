@@ -262,6 +262,19 @@ def saldo_lido(db, quem, d, padrao):
     db.commit()
 
 
+def do_grupo(db):
+    """Odds que sairam no grupo nos ultimos 31 dias, para a extensao comparar. So o que o grupo ja viu, nada de ninguem.
+    A Jogada7 fica fora: a extensao de apostas nao le essa casa."""
+    ini = (datetime.now(timezone.utc) - timedelta(days=31)).isoformat()
+    saida = []
+    for r in db.execute(f"SELECT chave, criada, jogo, casas, odd, pernas FROM apostas WHERE {ENTRADA} AND criada>=? AND casas<>'Jogada7' ORDER BY criada", (ini,)):
+        m = re.fullmatch(r"(\d+):(\d+(?:,\d+)*)(?:@.*)?", r["chave"])
+        if m:
+            saida.append({"evento": int(m[1]), "odds": [int(x) for x in m[2].split(",")], "criada": r["criada"], "jogo": r["jogo"].replace(" vs. ", " x "),
+                          "casas": r["casas"].split(", "), "odd": r["odd"], "pernas": json.loads(r["pernas"])})
+    return saida
+
+
 def dados(db, quem, cfg):
     ini = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
     grupo = db.execute(f"""SELECT *, id IN (SELECT aposta FROM salvas WHERE usuario=?) salva FROM apostas
@@ -445,6 +458,17 @@ def criar_servidor(banco, token, cfg, membro, porta=PORTA):
             else:
                 return u
 
+        def da_extensao(self):
+            """Quem mandou o pedido pela extensao, que so tem o codigo dela. None = ja respondeu o erro."""
+            with closing(banco()) as db:
+                u = dono_da_extensao(db, self.headers.get("X-Extensao"))
+            if u is None or not membro(u):
+                return self.responder(401, {"erro": "Ligue a extensão de novo pelo app"})
+            with closing(banco()) as db:
+                if not tem_acesso(db, u):
+                    return self.responder(403, {"erro": "Seu acesso à banca terminou"})
+            return u
+
         def do_GET(self):
             caminho = self.path.split("?")[0]
             if caminho == "/":
@@ -468,6 +492,10 @@ def criar_servidor(banco, token, cfg, membro, porta=PORTA):
                 if (u := self.quem()) is not None:
                     with closing(banco()) as db:
                         self.responder(200, dados(db, u, cfg))
+            elif caminho == "/api/grupo":
+                if self.da_extensao() is not None:
+                    with closing(banco()) as db:
+                        self.responder(200, {"grupo": do_grupo(db)})
             else:
                 self.responder(404, {"erro": "Não existe"})
 
@@ -479,14 +507,9 @@ def criar_servidor(banco, token, cfg, membro, porta=PORTA):
                 self.close_connection = True
                 return self.responder(400, {"erro": "Pedido inválido"})
             corpo = self.rfile.read(int(tam))
-            if acao == "saldo":  # vem da extensao, que so tem o codigo dela
-                with closing(banco()) as db:
-                    u = dono_da_extensao(db, self.headers.get("X-Extensao"))
-                if u is None or not membro(u):
-                    return self.responder(401, {"erro": "Ligue a extensão de novo pelo app"})
-                with closing(banco()) as db:
-                    if not tem_acesso(db, u):
-                        return self.responder(403, {"erro": "Seu acesso à banca terminou"})
+            if acao == "saldo":
+                if (u := self.da_extensao()) is None:
+                    return
             elif (u := self.quem()) is None:
                 return
             try:
