@@ -88,5 +88,6 @@ O grupo em que o bot está ativo fica no `bot.db`, não no código.
 - Só cinco abas: Odds de valor, Outras turbinadas, Resultados, Tabela de lucro e Minhas apostas. Nomes curtos, um ícone só.
 - A marca visível é BRZVIP, nunca "Odd na Mira".
 - O cartão da aposta usa o logo e as cores da casa. Visual liso: sem degradê, listra ou etiqueta em pílula.
+- Cada casa tem o seu cartão, com a hora em que a odd foi lançada nela, mesmo quando a super odd é igual em várias casas.
 - Resultado: um cartão por jogo, atualizado até green, red ou devolvida.
 - Sem login nas casas e sem aposta automática. Tudo gratuito.

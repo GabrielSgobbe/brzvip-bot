@@ -482,8 +482,12 @@ class Fluxo(unittest.TestCase):
         self.assertEqual(m[0][0], "editMessageText")
         self.assertIn("a casa paga 1,70", m[0][1]["text"])
         self.assertIn("🔄 Atualizada às", m[0][1]["text"])
-        self.assertIn("BR365 · 1,70", str(rodada([p("BR365", odd=1.7)], casa="BR365")))  # outra casa entrou: ganha botao
-        self.assertEqual(len(rodada([], casa="BR365")), 1)                 # saiu de uma casa so: segue valendo
+        m = rodada([p("BR365", odd=1.7)], casa="BR365")                    # outra casa lancou a mesma: cartao proprio, sem mexer no primeiro
+        self.assertEqual([x[0] for x in m], ["sendMessage"])
+        self.assertIn("Super Odd</b> · BR365 ·", m[0][1]["text"])
+        m = rodada([], casa="BR365")                                       # saiu de uma casa: so o cartao dela encerra
+        self.assertEqual([d["message_id"] for _, d in m], [3])
+        self.db.execute("DELETE FROM apostas WHERE casas='BR365'")
         self.assertEqual(rodada([], falhou=["1"]), [])                     # casa sem resposta nao encerra
         m = rodada([])
         self.assertIn("⛔ <b>ENCERRADA às", m[0][1]["text"])
@@ -495,6 +499,54 @@ class Fluxo(unittest.TestCase):
         self.assertNotIn("ENCERRADA", m[0][1]["text"])
         r = self.db.execute("SELECT odd, count(*) n FROM apostas").fetchone()
         self.assertEqual((r["odd"], r["n"]), (1.6, 1))                     # o placar guarda a odd do aviso
+
+    def test_um_cartao_por_casa(self):
+        ini = (bot.agora() + timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        def p(casa, odd=1.5):
+            return {"casa": casa, "evento_id": 1, "jogo": "A vs. B", "liga": "X", "inicio": ini, "esporte": 66, "selo": "Golden Boost", "odd": odd, "odd_base": 1.3,
+                    "odd_ids": [9, 8], "chance": .7, "justa": 1.4, "valor": .05, "referencia": "mercado", "rec": "cheia", "pernas": [{"mercado": "M", "escolha": "E"}]}
+        bot.gravar(self.db, "chat", 7)
+        vivo = {c: (time.time(), [p(c)], set()) for c in ("BR365", "Betou", "99play")}
+        def rodada():
+            n = len(self.tg.msgs)
+            g = bot.juntar(vivo, bot.antigas(self.db))
+            bot.processar(self.db, self.tg, g)
+            bot.atualizar(self.db, self.tg, g, vivo)
+            return self.tg.msgs[n:]
+        m = rodada()
+        self.assertEqual([x for x, _ in m], ["sendMessage"] * 3)
+        for casa, (_, d) in zip(vivo, m):
+            self.assertIn(f"Super Odd</b> · {casa} ·", d["text"])
+            self.assertEqual(str(d["reply_markup"]).count("🎯"), 1)
+        self.assertEqual(rodada(), [])
+        self.assertEqual(app.evento_de(self.db, 2, "Betou"), ["1", "8,9"])
+        self.assertIsNone(app.evento_de(self.db, 2, "BR365"))
+        # a hora do lancamento e a de cada casa e nao muda quando o alerta e atualizado
+        self.db.execute("UPDATE apostas SET criada=? WHERE id=2", (datetime(2026, 12, 29, 10, 45).astimezone(timezone.utc).isoformat(),))
+        vivo["Betou"] = (time.time(), [p("Betou", 1.6)], set())
+        m = rodada()
+        self.assertEqual([d["message_id"] for _, d in m], [2])
+        self.assertIn("🕐 Lançada em 29/12 às 10:45", m[0][1]["text"])
+        self.db.execute("UPDATE apostas SET odd=1.6 WHERE id=2")
+        # no resultado: uma linha com as casas de mesma odd, e uma pergunta so, que vale para todas
+        self.db.execute("UPDATE apostas SET inicio=?", ((bot.agora() - timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%SZ"),))
+        self.assertEqual([x["sub"].split(" · ", 1)[1] for x in bot.dados_do_cartao(self.db.execute("SELECT * FROM apostas ORDER BY id").fetchall(), None)["linhas"]],
+                         ["1,50 · BR365, 99play", "1,60 · Betou"])
+        bot.gravar(self.db, "dono", 3)
+        n = len(self.tg.msgs)
+        with mock.patch.object(r, "apurar", lambda a: None):
+            bot.conferir(self.db, self.tg)
+        self.assertEqual(len(self.tg.msgs) - n, 1)
+        bot.atender(self.db, self.tg, {"callback_query": {"id": "1", "data": "green:1", "from": {"id": 3}, "message": {"message_id": 5, "chat": {"id": 3}}}})
+        self.assertEqual({x[0] for x in self.db.execute("SELECT status FROM apostas")}, {"green"})
+
+    def test_alerta_antigo_com_varias_casas(self):
+        """O cartao que ja saiu com varias casas segue como esta: ninguem recebe a mesma odd de novo. Casa nova ganha o seu."""
+        ini = (bot.agora() + timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.db.execute("INSERT INTO apostas(chave,criada,inicio,jogo,casas,rec,msg) VALUES('1:9','x',?,'A vs. B','BR365, Betou','cheia',50)", (ini,))
+        vivo = {c: (time.time(), [{"casa": c, "evento_id": 1, "odd_ids": [9], "odd": 1.5, "inicio": ini}], set()) for c in ("BR365", "Betou", "99play")}
+        g = bot.juntar(vivo, bot.antigas(self.db))
+        self.assertEqual({k: [x["casa"] for x in v] for k, v in g.items()}, {"1:9": ["BR365", "Betou"], "1:9@99play": ["99play"]})
 
     def test_resposta_vazia_nao_encerra(self):
         self.addCleanup(setattr, valor, "super_odds", valor.super_odds)

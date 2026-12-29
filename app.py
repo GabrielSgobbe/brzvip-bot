@@ -265,7 +265,7 @@ def saldo_lido(db, quem, d, padrao):
 def dados(db, quem, cfg):
     ini = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
     grupo = db.execute(f"""SELECT *, id IN (SELECT aposta FROM salvas WHERE usuario=?) salva FROM apostas
-                          WHERE {ENTRADA} AND inicio>=? ORDER BY inicio LIMIT 400""", (quem, ini))
+                          WHERE {ENTRADA} AND inicio>=? ORDER BY inicio LIMIT 1200""", (quem, ini))
     apostas = minhas(db, quem, cfg["stake"])
     acesso = tem_acesso(db, quem)  # sem acesso a banca, o app e so o do grupo
     return {"nome": cfg["nome"], "casas": [*cfg["casas"], *(extras(db, quem) if acesso else [])], "apostas": apostas,
@@ -391,7 +391,7 @@ _bilhetes, _trava = {}, threading.Lock()
 def evento_de(db, id_, casa):
     """(jogo, odds) da entrada, se ela existe nessa casa."""
     r = db.execute("SELECT chave, casas FROM apostas WHERE id=?", (id_,)).fetchone()
-    return r["chave"].split(":", 1) if r and casa in r["casas"].split(", ") and casa in (*valor.CASAS, "Jogada7") else None
+    return r["chave"].split("@")[0].split(":", 1) if r and casa in r["casas"].split(", ") and casa in (*valor.CASAS, "Jogada7") else None
 
 
 def pedido_de_bilhete(db, id_, casa):
