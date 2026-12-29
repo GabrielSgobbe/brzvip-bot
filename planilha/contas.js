@@ -7,9 +7,19 @@ const CASAS = {
   Betou: {re: /^bee?tou$/, site: 'https://beetou.fun', planilha: 'BETOU'},
   Betaro: {re: /^betaro(bet)?$/, site: 'https://betarobet.com', planilha: 'BETARO'},
   Jogada7: {re: /^jogada7(-\d+)?$/, site: 'https://jogada7.fun', planilha: 'JOGADA7', arrumar: arrumarJ7, gancho: 'gancho-jogada7.js', paginas: ['/apostas']},
+  Forbet: {re: /^forbet$/, site: 'https://forbet.me', planilha: 'FORBET', paginas: ['/esportes/minhas-apostas']},  // nao sai no grupo; a pessoa usa
 };
-for (const c of Object.values(CASAS)) { c.arrumar ??= arrumar; c.gancho ??= 'gancho.js'; c.paginas ??= ['/sports?bt-path=%2Fbets#/betHistory']; }
+const completar = c => { c.arrumar ??= arrumar; c.gancho ??= 'gancho.js'; c.paginas ??= ['/sports?bt-path=%2Fbets#/betHistory']; return c; };
+Object.values(CASAS).forEach(completar);
+function juntarExtras(extras = {}) {  // casas que a pessoa colocou pelo link: {Farbet: 'https://farbet.com'}
+  for (const c in CASAS) if (CASAS[c].extra) delete CASAS[c];
+  for (const [nome, site] of Object.entries(extras)) {
+    const rotulo = siteDe(new URL(site).hostname).split('.')[0];
+    if (!CASAS[nome]) CASAS[nome] = completar({re: new RegExp(`^${rotulo.replace(/[^a-z0-9]/g, '\\$&')}$`), site, planilha: nome.toUpperCase(), extra: true});
+  }
+}
 const siteDe = host => host.split('.').slice(/\.(com|bet|net|org)\.br$/.test(host) ? -3 : -2).join('.');
+const nomeDoSite = host => siteDe(host).split('.')[0].replace(/^./, l => l.toUpperCase()).slice(0, 30);
 const casaDe = host => Object.keys(CASAS).find(c => CASAS[c].re.test(siteDe(host).split('.')[0])) || null;
 
 const centavos = v => Math.round((v + Number.EPSILON) * 100) / 100;
@@ -121,6 +131,35 @@ function separar(lista, chave) {  // [[grupo, resumo]]
   for (const a of lista) { const k = chave(a); m.set(k, [...(m.get(k) || []), a]); }
   return [...m].map(([k, l]) => [k, resumo(l)]);
 }
+// ---------- saldo: um retrato por dia, com {saldo, aberto, lucro} de cada casa ----------
+// total = saldo livre + apostas em aberto. O que mudou no total e nao veio das apostas e deposito, saque, cassino ou bonus.
+function retrato(saldos, apostas, lidas, antes = {}, agora = Date.now()) {  // saldos e lidas: so o que foi lido agora
+  const casas = {};
+  for (const c in CASAS) {
+    const dela = apostas.filter(a => a.casa === c);
+    // saldo novo com apostas velhas daria lucro ou prejuizo falso: nesse caso fica o retrato anterior da casa
+    if (saldos[c] === undefined || dela.length && !lidas.includes(c)) { if (antes[c]) casas[c] = antes[c]; continue; }
+    const r = resumo(dela); casas[c] = {saldo: saldos[c], aberto: r.aberto, lucro: r.lucro, quando: agora};
+  }
+  return casas;
+}
+function guardarRetrato(pontos, dia, casas) {  // fica o ultimo de cada dia; no primeiro dia guarda tambem o de abertura
+  const primeiro = !Object.keys(pontos).some(d => d < dia), abre = pontos[dia]?.abre || casas;
+  return {...pontos, [dia]: {casas, ...(primeiro && {abre})}};
+}
+function evolucao(pontos) {
+  let antes = null;
+  return Object.keys(pontos).sort().map(dia => {
+    const {casas, abre} = pontos[dia], base = antes || abre || casas, soma = (o, f) => centavos(Object.values(o).reduce((t, x) => t + f(x), 0)), total = x => x.saldo + x.aberto;
+    const lucroDia = centavos(Object.keys(casas).reduce((t, c) => t + (base[c] ? casas[c].lucro - base[c].lucro : 0), 0)), variou = centavos(Object.keys(casas).reduce((t, c) => t + (base[c] ? total(casas[c]) - total(base[c]) : 0), 0));  // casa que acabou de entrar na lista nao e deposito
+    antes = casas;
+    return {dia, saldo: soma(casas, x => x.saldo), aberto: soma(casas, x => x.aberto), total: soma(casas, total), lucro: lucroDia, fora: centavos(variou - lucroDia), variou};
+  });
+}
+
+const FAIXAS = [[1.5, 'Até 1,50'], [2, '1,51 a 2,00'], [3, '2,01 a 3,00'], [Infinity, 'Acima de 3,00']];
+const faixaDe = a => FAIXAS.find(([f]) => centavos(a.odd) <= f)[1];
+
 function linhasFechamento(dias) {  // colunas: dia, apostas, green, red, pendente, apostado, voltou, lucro, ROI
   const n = v => v.toFixed(2).replace('.', ',');
   return [['Dia', 'Apostas', 'Green', 'Red', 'Pendente', 'Apostado', 'Voltou', 'Lucro', 'ROI'],
@@ -143,8 +182,7 @@ function curto(a) {
   }).join(' / ').toUpperCase();
 }
 
-const ORDEM = Object.keys(CASAS);
-const emOrdem = lista => [...lista].sort((a, b) => ORDEM.indexOf(a.casa) - ORDEM.indexOf(b.casa) || instante(a.criada) - instante(b.criada));
+const emOrdem = (lista, ORDEM = Object.keys(CASAS)) => [...lista].sort((a, b) => ORDEM.indexOf(a.casa) - ORDEM.indexOf(b.casa) || instante(a.criada) - instante(b.criada));
 function linhas(lista) {  // colunas B a H: casa, aposta, odd, valor, resultado, lucro, pago
   const n = v => v.toFixed(2).replace('.', ',');
   return emOrdem(lista).map(a => [

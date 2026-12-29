@@ -8,7 +8,7 @@
   :root { color-scheme: dark; --fundo: #141414; --bloco: #1f1f1f; --linha: #333; --texto: #f2f2f2; --fraco: #a8a8a8; --verde: #4cc38a; --vermelho: #f2777a; --amarelo: #e5b454; }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--fundo); color: var(--texto); font: 15px/1.45 system-ui, sans-serif; }
-  main { max-width: 1160px; margin: 0 auto; padding: 28px 20px 60px; }
+  main { max-width: 1240px; margin: 0 auto; padding: 28px 20px 60px; }
   header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 20px; }
   h1 { font-size: 22px; margin: 0; flex: 1; min-width: 180px; }
   h2 { font-size: 16px; margin: 32px 0 10px; }
@@ -16,10 +16,6 @@
   button { cursor: pointer; } button:hover { border-color: #666; } button:disabled { opacity: .5; cursor: default; }
   button.pri { background: var(--texto); color: #141414; border-color: var(--texto); font-weight: 600; }
   :focus-visible { outline: 2px solid var(--texto); outline-offset: 2px; }
-  #numeros { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
-  #numeros div { background: var(--bloco); border-radius: 10px; padding: 14px 16px; }
-  #numeros span { display: block; color: var(--fraco); font-size: 13px; } #numeros b { font-size: 21px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  #numeros small { display: block; color: var(--fraco); }
   .rolar { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; } th { text-align: left; color: var(--fraco); font-weight: 500; font-size: 13px; }
   th, td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--linha); vertical-align: top; }
@@ -27,43 +23,95 @@
   tfoot td { font-weight: 600; }
   td small { display: block; color: var(--fraco); }
   .green, .maior { color: var(--verde); } .red, .menor { color: var(--vermelho); } .pendente, .fora { color: var(--amarelo); } .fraco, .nada { color: var(--fraco); }
-  #casas { list-style: none; margin: 0; padding: 0; } #casas li, #perdidas li { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 9px 0; border-bottom: 1px solid var(--linha); }
-  #casas b { min-width: 100px; } #casas span { flex: 1; } a { color: inherit; }
+  a { color: inherit; } #perdidas li { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 9px 0; border-bottom: 1px solid var(--linha); }
   #perdidas { list-style: none; margin: 8px 0 0; padding: 0; } summary { cursor: pointer; margin-top: 28px; }
   form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } form input { flex: 1; min-width: 220px; }
   #aviso { min-height: 1.5em; margin: 14px 0; }
+  nav { display: flex; gap: 4px; border-bottom: 1px solid var(--linha); margin-bottom: 20px; overflow-x: auto; }
+  nav button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--fraco); padding: 10px 14px; } nav button[aria-selected=true] { color: var(--texto); border-color: var(--texto); font-weight: 600; }
+  .barra { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; align-items: center; } .barra input[type=search] { flex: 1; min-width: 200px; }
+  .numeros { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; } #numerosSaldo { grid-template-columns: repeat(3, 1fr); } @media (max-width: 800px) { .numeros, #numerosSaldo { grid-template-columns: repeat(2, 1fr); } }
+  .numeros div { background: var(--bloco); border-radius: 10px; padding: 14px 16px; }
+  .numeros span, .numeros small { display: block; color: var(--fraco); font-size: 13px; } .numeros b { font-size: 21px; white-space: nowrap; }
+  .folha { overflow: auto; max-height: 70vh; border: 1px solid var(--linha); } .folha table { border-collapse: separate; border-spacing: 0; font-size: 14px; }
+  .folha th, .folha td { border-right: 1px solid var(--linha); border-bottom: 1px solid var(--linha); padding: 7px 10px; }
+  .folha thead th { position: sticky; top: 0; background: var(--bloco); z-index: 1; padding: 0; } .folha thead button { width: 100%; background: none; border: 0; padding: 8px 10px; text-align: inherit; white-space: nowrap; }
+  .folha tfoot td { position: sticky; bottom: 0; background: var(--bloco); font-weight: 600; } .folha tbody tr:hover td { background: #1b1b1b; } #tabela td:nth-child(4) { min-width: 240px; }
+  #grafico { position: relative; margin-top: 8px; } #grafico svg { display: block; width: 100%; height: 240px; } #grafico text { fill: var(--fraco); font-size: 12px; }
+  #dica { position: absolute; top: 0; pointer-events: none; background: #2a2a2a; border: 1px solid #555; border-radius: 8px; padding: 8px 10px; font-size: 13px; white-space: pre-line; }
+  #casas td button, #casas td a { white-space: nowrap; } #casas .acoes { display: flex; flex-wrap: wrap; gap: 6px 12px; } #casas button { padding: 0; border: 0; background: none; text-decoration: underline; }
+  #relatorio { display: none; }
+  @page { size: A4; margin: 12mm; }
+  @media print {  /* o PDF: so o relatorio, claro e compacto */
+    :root { color-scheme: light; --fundo: #fff; --bloco: #f1f4f3; --linha: #d5dbda; --texto: #161d1c; --fraco: #5f6b69; --verde: #137333; --vermelho: #c5221f; --amarelo: #8a5300; }
+    body { font-size: 10px; print-color-adjust: exact; -webkit-print-color-adjust: exact; } main { display: none; } #relatorio { display: block; }
+    #relatorio h1 { font-size: 20px; } #relatorio h1 + p { margin: 2px 0 14px; color: var(--fraco); } #relatorio h2 { font-size: 13px; margin: 18px 0 4px; break-after: avoid; }
+    #relatorio .numeros { grid-template-columns: repeat(4, 1fr); gap: 6px; } #relatorio .numeros div { padding: 8px 10px; border-radius: 6px; } #relatorio .numeros b { font-size: 15px; } #relatorio .numeros :is(span, small) { font-size: 9px; }
+    #relatorio th { font-size: 9px; } #relatorio :is(th, td) { padding: 5px 8px 5px 0; } #relatorio :is(th, td):last-child { padding-right: 0; } #relatorio tr { break-inside: avoid; } #relatorio tfoot { display: table-row-group; font-weight: 600; }
+  }
   [hidden] { display: none !important; }
 </style>
 <main>
   <header>
     <h1>Minhas apostas</h1>
-    <select id="tipo" aria-label="Fechar por"><option value="dia">Dia</option><option value="semana">Semana</option><option value="mes">Mês</option><option value="tudo">Tudo</option></select>
-    <select id="periodo" aria-label="Período"></select>
-    <button id="baixar">Baixar planilha</button>
+    <button id="pdf">Baixar PDF</button>
+    <button id="baixar">Baixar Excel</button>
     <button id="copiar">Copiar para a planilha</button>
     <button id="atualizar" class="pri">Atualizar tudo</button>
   </header>
-  <section id="numeros" aria-label="Resumo"></section>
+  <nav role="tablist"><button role="tab" data-tela="resumo">Resumo</button><button role="tab" data-tela="apostas">Apostas</button><button role="tab" data-tela="saldo">Saldo</button><button role="tab" data-tela="lugares">Casas</button></nav>
+  <div class="barra" id="quando">
+    <select id="tipo" aria-label="Fechar por"><option value="dia">Dia</option><option value="semana">Semana</option><option value="mes">Mês</option><option value="datas">Escolher datas</option><option value="tudo">Tudo</option></select>
+    <select id="periodo" aria-label="Período"></select>
+    <span id="datas" hidden><input id="de" type="date" aria-label="De"> até <input id="ate" type="date" aria-label="Até"></span>
+  </div>
+  <div class="barra" id="filtros">
+    <input id="busca" type="search" aria-label="Procurar" placeholder="Procurar aposta ou time">
+    <select id="fCasa" aria-label="Casa"></select>
+    <select id="fSituacao" aria-label="Resultado"><option value="">Todos os resultados</option><option value="green">Green</option><option value="red">Red</option><option value="pendente">Pendente</option><option value="cashout">Cashout</option><option value="devolvida">Devolvida</option></select>
+    <select id="fOdd" aria-label="Odd"></select>
+    <select id="fTipo" aria-label="Tipo"><option value="">Simples e múltiplas</option><option value="Simples">Só simples</option><option value="Múltipla">Só múltiplas</option></select>
+    <select id="fGrupo" aria-label="Grupo"><option value="">Do grupo ou não</option><option value="sim">Saiu no grupo</option><option value="fora">Não saiu no grupo</option></select>
+    <button id="limpar">Limpar filtros</button>
+  </div>
   <p id="aviso" role="status"></p>
-  <section id="fechamento" hidden>
-    <h2>Por casa</h2>
-    <div class="rolar"><table id="porCasa"></table></div>
-    <div id="blocoDias"><h2>Por dia</h2><div class="rolar"><table id="porDia"></table></div></div>
-    <h2>Apostas</h2>
+
+  <section data-tela="resumo">
+    <div id="numeros" class="numeros"></div>
+    <div id="fechamento">
+      <h2>Por casa</h2><div class="rolar"><table id="porCasa"></table></div>
+      <div id="blocoDias"><h2>Por dia</h2><div class="rolar"><table id="porDia"></table></div></div>
+      <h2>Por faixa de odd</h2><div class="rolar"><table id="porOdd"></table></div>
+      <h2>Simples e múltiplas</h2><div class="rolar"><table id="porTipo"></table></div>
+    </div>
+    <details id="fora" hidden><summary></summary><ul id="perdidas"></ul></details>
   </section>
-  <div class="rolar"><table id="tabela">
-    <thead><tr><th>Casa</th><th>Aposta</th><th class="n">Odd</th><th class="n">Valor</th><th>Resultado</th><th class="n">Voltou</th><th class="n">Lucro</th><th>No grupo</th></tr></thead>
-    <tbody></tbody>
-  </table></div>
-  <details id="fora" hidden><summary></summary><ul id="perdidas"></ul></details>
+
+  <section data-tela="apostas">
+    <div class="folha"><table id="tabela"><thead></thead><tbody></tbody><tfoot></tfoot></table></div>
+  </section>
+
+  <section data-tela="saldo">
+    <div id="numerosSaldo" class="numeros"></div>
+    <h2>Total por dia</h2>
+    <div id="grafico"></div>
+    <div class="folha" style="margin-top:16px"><table id="porSaldo"></table></div>
+    <p class="fraco">Total é o saldo livre mais o que está em apostas abertas. O lucro conta a aposta quando ela fecha. "Depósitos, saques e outros" é o que mudou no total sem vir das apostas: inclui também cassino e bônus.</p>
+  </section>
+
+  <section data-tela="lugares">
+  <h2>Adicionar casa</h2>
+  <form id="endereco"><input id="novo" type="text" aria-label="Link da casa" placeholder="Cole o link da casa. Serve também quando uma casa muda de endereço"><button>Adicionar</button></form>
   <h2>Casas</h2>
-  <ul id="casas"></ul>
-  <form id="endereco"><input id="novo" type="text" aria-label="Endereço novo da casa" placeholder="A casa mudou de endereço? Cole aqui"><button>Salvar endereço</button></form>
+  <div class="rolar"><table id="casas"></table></div>
   <h2>Ligação com o grupo</h2>
   <p id="ligado" class="fraco"></p>
   <form id="ligar"><input id="codigo" type="password" autocomplete="off" aria-label="Código da extensão" placeholder="Código da extensão, gerado na banca do app"><button>Ligar</button></form>
+  </section>
 </main>
+<article id="relatorio"></article>
 <script src="contas.js"></script>
+<script src="ligar.js"></script>
 <script src="excel.js"></script>
 <script src="pagina.js"></script>
 </html>
