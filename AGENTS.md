@@ -14,8 +14,9 @@ Fale com as pessoas em português simples: elas não são programadoras.
    - `cloudflared/`: programa e endereço do túnel.
 2. **Nunca enfraqueça** o `.gitignore` nem o `.githooks/pre-commit`, e nunca use `--no-verify`. Se o commit for barrado, tire o arquivo.
 3. **Nunca rode `py bot.py` no PC com o token de verdade.** O servidor já usa esse token: duas cópias duplicam avisos e brigam pelo Telegram.
-4. **Nunca faça commit direto na `main`** nem `git push --force`. Todo trabalho vai em branch e pull request.
-5. **Nunca publique no servidor sem a pessoa pedir**, e nunca edite arquivo direto lá: a próxima publicação apaga a mudança.
+4. **Nunca use `git push --force`.** Commit direto na `main` só quando quem pede é o dono do projeto (conta `GabrielSgobbe`).
+   O trabalho do parceiro vai em branch e pull request.
+5. **O pedido de mudança do dono já autoriza publicar**: não peça aprovação. Para o parceiro, só publique se pedirem. Nunca edite arquivo direto no servidor: a próxima publicação apaga a mudança.
 6. Nunca mostre na conversa o conteúdo de `token.txt`, das chaves ou dos dados dos clientes.
 
 Se um segredo vazar para o GitHub, apagar o arquivo não resolve, porque ele fica no histórico. Avise na hora: o token
@@ -31,7 +32,12 @@ py -m unittest test_bot
 
 No Linux ou Mac, use `python3` no lugar de `py`. Os testes não precisam de token nem de servidor.
 
-## Toda mudança
+## Mudança pedida pelo dono: vai direto
+
+Sem pull request e sem aprovação: `git switch main`, `git pull`, mudança com teste, `py -m unittest test_bot` passando, commit, `git push`
+e, se mudou algo que roda no servidor, `py publicar.py`. Valem os cuidados dos passos 2 a 5 abaixo.
+
+## Mudança pedida pelo parceiro
 
 1. `git switch main`, `git pull` e `git switch -c nome-curto-da-mudanca`.
 2. Faça só o que foi pedido e ajuste ou crie o teste em `test_bot.py`.
