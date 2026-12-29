@@ -91,6 +91,6 @@ O grupo em que o bot está ativo fica no `bot.db`, não no código.
 - A marca visível é BRZVIP, nunca "Odd na Mira".
 - O cartão da aposta usa o logo e as cores da casa. Visual liso: sem degradê, listra ou etiqueta em pílula.
 - Cada casa tem o seu cartão, com a hora em que a odd foi lançada nela, mesmo quando a super odd é igual em várias casas.
-- Resultado: um cartão por jogo, atualizado até green, red ou devolvida.
+- Resultado: um cartão por jogo, atualizado até green, red ou devolvida. Só entram as Odds de valor (Golden Boost); as outras turbinadas, com toda a Jogada7, ficam fora da aba Resultados e mostram green ou red no próprio alerta.
 - A extensão `planilha/` cobre todas as casas que saem no grupo. Casa nova no `config.json` entra lá também (o teste cobra).
 - Sem login nas casas e sem aposta automática. Tudo gratuito.
