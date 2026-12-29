@@ -851,13 +851,17 @@ def mandar_menu(db, tg):
 
 
 def arrumar_topicos(db, tg):
-    """Cria as abas que faltam e atualiza o nome e o icone das outras quando mudam no codigo."""
-    if not ler(db, "geral_oculto"):  # o Telegram nao deixa apagar a aba geral, so esconder
-        try:
-            tg("hideGeneralForumTopic", chat_id=ler(db, "chat"))
-        except RuntimeError as e:
-            log.warning("%s", e)
-        gravar(db, "geral_oculto", 1)
+    """Cria as abas que faltam e atualiza o nome e o icone das outras quando mudam no codigo.
+    As pessoas so escrevem na aba geral; as do bot ficam fechadas (o bot escreve nelas porque e administrador)."""
+    def uma_vez(k, metodo, **d):
+        if not ler(db, k):
+            try:
+                tg(metodo, chat_id=ler(db, "chat"), **d)
+            except RuntimeError as e:  # ja estava assim
+                log.warning("%s", e)
+            gravar(db, k, 1)
+    uma_vez("geral_visivel", "unhideGeneralForumTopic")
+    uma_vez("geral_aberta", "reopenGeneralForumTopic")
     icones = {s["emoji"]: s["custom_emoji_id"] for s in tg("getForumTopicIconStickers")}
     for k, (emoji, nome) in TOPICOS.items():
         visual = {"name": nome, **({"icon_custom_emoji_id": icones[emoji]} if emoji in icones else {})}
@@ -866,11 +870,12 @@ def arrumar_topicos(db, tg):
         elif ler(db, "nome_" + k) != emoji + nome:
             tg("editForumTopic", chat_id=ler(db, "chat"), message_thread_id=int(ler(db, "topico_" + k)), **visual)
         gravar(db, "nome_" + k, emoji + nome)
+        uma_vez("fechada_" + k, "closeForumTopic", message_thread_id=int(ler(db, "topico_" + k)))
 
 
 def ativar(db, tg, m):
     gravar(db, "chat", m["chat"]["id"])
-    db.execute("DELETE FROM estado WHERE k LIKE 'topico_%'")
+    db.execute("DELETE FROM estado WHERE k LIKE 'topico_%' OR k LIKE 'fechada_%' OR k LIKE 'geral_%'")
     aviso = ""
     if m["chat"].get("is_forum"):
         try:
