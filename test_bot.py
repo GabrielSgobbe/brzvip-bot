@@ -371,8 +371,8 @@ class Fluxo(unittest.TestCase):
             m = rodada()
             envios = [d for x, d in m if x == "sendMessage"]
             self.assertEqual([d["disable_notification"] for d in envios], [True])  # um por jogo, sem tocar
-            self.assertEqual([d["message_thread_id"] for d in envios], [60])  # as duas abas de alerta juntas, na Resultados
-            self.assertTrue(envios[0]["text"].startswith("🔴 <b>EM ANDAMENTO</b> · 2º tempo\n📊 <b>A 0 x 2 B</b>\n⏳ 4 em jogo"))
+            self.assertEqual([d["message_thread_id"] for d in envios], [60])  # na Resultados
+            self.assertTrue(envios[0]["text"].startswith("🔴 <b>EM ANDAMENTO</b> · 2º tempo\n📊 <b>A 0 x 2 B</b>\n⏳ 3 em jogo"))
             self.assertEqual({d["message_id"] for x, d in m if x == "editMessageText"}, {50, 51, 52, 53})
             self.assertEqual(rodada(), [])  # nada mudou
             sit["gols"] = "1"
@@ -384,7 +384,7 @@ class Fluxo(unittest.TestCase):
             envios = [d for x, d in m if x == "sendMessage"]
             self.assertEqual([d["disable_notification"] for d in envios], [False])
             self.assertEqual([x for x, _ in m].count("deleteMessage"), 1)  # o final fica no lugar do 'em andamento'
-            self.assertTrue(envios[0]["text"].startswith("📊 <b>A 1 x 2 B</b>\n✅ 1 green · ❌ 1 red · 🔄 1 devolvida · ⏳ 1 conferindo\n💰 Nesse jogo: <b>-R$ 25,00</b>"))
+            self.assertTrue(envios[0]["text"].startswith("📊 <b>A 1 x 2 B</b>\n✅ 1 green · 🔄 1 devolvida · ⏳ 1 conferindo\n💰 Nesse jogo: <b>+R$ 25,00</b>"))
             alertas = {d["message_id"]: d["text"] for x, d in m if x == "editMessageText"}
             self.assertEqual(set(alertas), {50, 52, 53})
             self.assertEqual(alertas[50], "✅ <b>GREEN · o bot acertou</b>\n\n🔥 X 🔥\n\n💰 VALOR: 50\n\n⚡ Y")
@@ -392,7 +392,7 @@ class Fluxo(unittest.TestCase):
             res[2] = "green"
             m = rodada()
             self.assertEqual({x for x, _ in m}, {"editMessageText"})  # atualiza o cartao do jogo
-            self.assertIn("✅ 2 green · ❌ 1 red · 🔄 1 devolvida", str(m))
+            self.assertIn("✅ 2 green · 🔄 1 devolvida", str(m))
             nao = {"rec": "nao", "status": "green", "texto": "🟥 <b>O bot não recomenda essa entrada</b>"}
             self.assertIn("bateu, mas o bot não recomendava", bot.com_resultado(nao))  # nao conta como acerto do bot
             self.db.execute("UPDATE apostas SET fechada=? WHERE id=3", ((bot.agora() - timedelta(hours=4)).isoformat(),))
@@ -400,6 +400,28 @@ class Fluxo(unittest.TestCase):
             self.assertIn("GREEN", str(rodada()))
             self.assertEqual(self.db.execute("SELECT status FROM apostas WHERE id=3").fetchone()[0], "green")
             self.assertEqual(self.db.execute("SELECT avisada FROM apostas WHERE id=4").fetchone()[0], None)
+
+    def test_resultados_so_com_odds_de_valor(self):
+        ini = (bot.agora() - timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        def ap(id_, jogo, selo, casa, status="green", avisada="green"):
+            self.db.execute("INSERT INTO apostas(id,chave,criada,inicio,jogo,esporte,pernas,casas,odd,selo,rec,stake,msg,texto,botoes,status,avisada,revista) "
+                            "VALUES(?,?,?,?,?,66,'[{\"mercado\":\"M\",\"escolha\":\"E\"}]',?,1.5,?,'cheia',50,?,'X','[]',?,?,1)", (id_, f"9:{id_}", ini, ini, jogo, casa, selo, 50 + id_, status, avisada))
+        ap(1, "A vs. B", "Turbinada +20%", "Jogada7")                        # cartao antigo so de turbinada: apagado
+        ap(2, "C vs. D", "Turbinada +20%", "Jogada7")                        # cartao antigo misturado: refeito sem ela
+        ap(3, "C vs. D", "Golden Boost", "BR365")
+        ap(4, "E vs. F", "Odd Turbinada", "Betou", "red", None)              # turbinada nova: so o alerta muda
+        bot.gravar(self.db, "chat", 7)
+        bot.gravar(self.db, "topico_resultados", 60)
+        for jogo, msg in (("A vs. B", 31), ("C vs. D", 32)):
+            bot.gravar(self.db, f"cartao:{jogo}:{ini}", json.dumps({"msg": msg, "vivo": False, "visto": "x"}))
+        with mock.patch.object(r, "situacao", lambda j, i, e, aps: {"fase": "final", "tempo": "", "times": [["C", "1", None], ["D", "0", None]], "pernas": [[None] for _ in aps]}):
+            bot.conferir(self.db, self.tg)
+            self.assertEqual([(m, d["message_id"]) for m, d in self.tg.msgs], [("deleteMessage", 31), ("editMessageText", 32), ("editMessageText", 54)])
+            self.assertIn("✅ 1 green\n", self.tg.msgs[1][1]["text"])
+            self.assertNotIn("Jogada7", self.tg.msgs[1][1]["text"])
+            self.assertIn("RED", self.tg.msgs[2][1]["text"])
+            bot.conferir(self.db, self.tg)
+        self.assertEqual(len(self.tg.msgs), 3)  # so uma vez
 
     def test_cartao_antigo_muda_de_aba(self):
         ini = (bot.agora() - timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%SZ")

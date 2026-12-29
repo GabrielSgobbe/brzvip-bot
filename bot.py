@@ -486,6 +486,20 @@ def legenda(rs, c):
     return "\n".join(linhas)
 
 
+def apagar(db, tg, msg):
+    try:
+        tg("deleteMessage", chat_id=ler(db, "chat"), message_id=msg)
+    except RuntimeError as e:
+        log.warning("%s", e)
+
+
+def apagar_cartoes(db, tg, chaves):
+    for k in chaves:
+        apagar(db, tg, json.loads(ler(db, k))["msg"])
+        db.execute("DELETE FROM estado WHERE k=?", (k,))
+    db.commit()
+
+
 def mostrar_jogo(db, tg, k, rs, c, velhos=()):
     """Um cartao por jogo, na aba Resultados. Durante o jogo ele e editado em silencio; no fim sai um novo, que toca o aviso, no lugar do antigo.
     'velhos' sao os cartoes que sairam nas abas de alerta, antes de existir a Resultados: mudam de aba em silencio."""
@@ -499,34 +513,36 @@ def mostrar_jogo(db, tg, k, rs, c, velhos=()):
         foto = cartao.jogo(dict(c, linhas=c["linhas"][:10]))
     vivo = c["fase"] == "vivo"
     if antes and (vivo or not antes["vivo"]):
-        gravar(db, k, json.dumps({"msg": antes["msg"], "vivo": vivo, "visto": visto}))
+        gravar(db, k, json.dumps({"msg": antes["msg"], "vivo": vivo, "visto": visto, "so_valor": True}))
         editar(db, tg, antes, texto, [], foto)
         return
     m = enviar(db, tg, "resultados", texto, foto=foto, disable_notification=vivo or bool(velhos))
-    gravar(db, k, json.dumps({"msg": m["message_id"], "vivo": vivo, "visto": visto}))
-    for velha in [antes] * bool(antes) + [json.loads(ler(db, v)) for v in velhos]:
-        try:
-            tg("deleteMessage", chat_id=ler(db, "chat"), message_id=velha["msg"])
-        except RuntimeError as e:
-            log.warning("%s", e)
-    for v in velhos:
-        db.execute("DELETE FROM estado WHERE k=?", (v,))
-    db.commit()
+    gravar(db, k, json.dumps({"msg": m["message_id"], "vivo": vivo, "visto": visto, "so_valor": True}))
+    if antes:
+        apagar(db, tg, antes["msg"])
+    apagar_cartoes(db, tg, velhos)
     time.sleep(3)  # o Telegram limita a 20 mensagens por minuto em grupo
 
 
 def acompanhar(db, tg):
     """Na aba Resultados, o cartao do jogo, do 'em andamento' ate o green, red ou devolvida. O alerta so e editado com a situacao, sem mensagem nova.
+    So as Odds de valor (Golden Boost) tem cartao; as outras turbinadas, que incluem toda a Jogada7, mostram o resultado no proprio alerta.
+    Cartao de antes dessa regra (sem 'so_valor') que tenha turbinada e refeito sem ela, ou apagado se so tinha turbinada.
     'avisada' guarda a ultima situacao escrita no alerta; o que falhar no Telegram sai na proxima volta."""
     iso = lambda h: (agora() - timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ")
     jogos, antigas = {}, ("cartao:valor:", "cartao:arriscada:")
     for r in db.execute(f"""SELECT * FROM apostas WHERE {app.ENTRADA} AND ((status='pendente' AND inicio<=? AND inicio>?)
                             OR (status IN ('green','red','anulada') AND avisada IS NOT status)
-                            OR EXISTS(SELECT 1 FROM estado WHERE k IN (?||jogo||':'||inicio, ?||jogo||':'||inicio))) ORDER BY id""", (iso(0), iso(6), *antigas)).fetchall():
+                            OR EXISTS(SELECT 1 FROM estado WHERE k IN (?||jogo||':'||inicio, ?||jogo||':'||inicio))
+                            OR (selo IS NOT 'Golden Boost' AND status!='sem_resultado' AND EXISTS(SELECT 1 FROM estado
+                                WHERE k='cartao:'||jogo||':'||inicio AND v NOT LIKE '%"so_valor"%'))) ORDER BY id""", (iso(0), iso(6), *antigas)).fetchall():
         jogos.setdefault((r["jogo"], r["inicio"]), r)
     for (jogo, inicio), um in jogos.items():
         rs = [no_maximo(r) for r in db.execute(f"SELECT * FROM apostas WHERE jogo=? AND inicio=? AND {app.ENTRADA} "
                                     "AND status!='sem_resultado' ORDER BY id", (jogo, inicio))]
+        chave, velhos = f"cartao:{jogo}:{inicio}", [v for a in antigas if ler(db, v := f"{a}{jogo}:{inicio}")]
+        if not any(map(golden, rs)):
+            apagar_cartoes(db, tg, velhos + [chave] * bool(ler(db, chave)))
         resolvidas = any(r["status"] != "pendente" for r in rs)
         try:
             sit = resultados.situacao(jogo, inicio, um["esporte"], [json.loads(r["pernas"]) for r in rs])
@@ -537,9 +553,12 @@ def acompanhar(db, tg):
             sit = None
         if not resolvidas and (not sit or sit["fase"] != "vivo"):
             continue  # nao comecou, ou acabou e o resultado ainda nao foi conferido
+        ouro = [i for i, r in enumerate(rs) if golden(r)]
+        do_cartao = [rs[i] for i in ouro]
         try:
-            velhos = [v for a in antigas if ler(db, v := f"{a}{jogo}:{inicio}")]
-            mostrar_jogo(db, tg, f"cartao:{jogo}:{inicio}", rs, dados_do_cartao(rs, sit), velhos)
+            if any(r["status"] != "pendente" for r in do_cartao) or (ouro and sit and sit["fase"] == "vivo"):
+                so_ouro = sit and dict(sit, pernas=[sit["pernas"][i] for i in ouro])
+                mostrar_jogo(db, tg, chave, do_cartao, dados_do_cartao(do_cartao, so_ouro), velhos)
         except Exception as e:  # um jogo com problema nao segura os outros
             log.warning("cartao do jogo falhou %s: %r", jogo, e)
             continue
