@@ -174,13 +174,21 @@ def vigiar(casa, fila):
         time.sleep(max(15, CFG["intervalo_segundos"] - (time.time() - comeco)))
 
 
-def juntar(vivo):
-    """Junta a mesma super odd de varias casas; a melhor odd vem primeiro."""
+def antigas(db):
+    """{chave: casas} dos alertas de quando um cartao juntava varias casas (chave sem @casa). Seguem no mesmo cartao, sem repetir aviso."""
+    return {r["chave"]: r["casas"].split(", ") for r in db.execute(
+        "SELECT chave, casas FROM apostas WHERE chave NOT LIKE '%@%' AND (msg IS NOT NULL OR rec IN ('cheia','meia'))")}
+
+
+def juntar(vivo, velhas={}):
+    """{chave: super odds do cartao}. Cada casa tem o seu cartao; so os alertas antigos ('velhas') tem mais de uma, a melhor odd primeiro."""
     grupos = {}
     for hora, odds, _ in vivo.values():
         for p in odds if fresco(hora) else ():
             if quando(p["inicio"]) > agora() + timedelta(minutes=2):
-                grupos.setdefault(valor.chave(p), []).append(p)
+                k = valor.chave(p)
+                velha = k.rpartition("@")[0]
+                grupos.setdefault(velha if p["casa"] in velhas.get(velha, ()) else k, []).append(p)
     for g in grupos.values():
         g.sort(key=lambda p: -p["odd"])
     return grupos
@@ -216,12 +224,13 @@ def stake_de(p):
 
 def parecidas(db, p):
     """Como foram as super odds do mesmo esporte com chance parecida, no nosso proprio historico."""
-    r = db.execute("""SELECT count(*) n, sum(status='green') g FROM apostas WHERE status IN ('green','red')
-                      AND rec!='promo' AND esporte=? AND abs(chance-?)<=0.05""", (p["esporte"], p["chance"])).fetchone()
+    r = db.execute("""SELECT count(*) n, sum(g) g FROM (SELECT max(status='green') g FROM apostas WHERE status IN ('green','red')
+                      AND rec!='promo' AND esporte=? AND abs(chance-?)<=0.05 GROUP BY jogo, inicio, pernas)""",  # a mesma odd em 3 casas conta uma vez
+                   (p["esporte"], p["chance"])).fetchone()
     return f"{100 * r['g'] / r['n']:.0f}% ({r['n']} jogos)" if r["n"] >= 20 else None
 
 
-def texto_alerta(g, historico=None, iguais=None, atualizada=None):
+def texto_alerta(g, historico=None, iguais=None, atualizada=None, lancada=None):
     p, e = g[0], html.escape
     hora = quando(p["inicio"]).astimezone().strftime("%d/%m · %H:%M")
     linhas = [f"🔥 <b>{e(CFG['nome'])}</b> 🔥", ""]
@@ -248,6 +257,7 @@ def texto_alerta(g, historico=None, iguais=None, atualizada=None):
     if p["referencia"] == "estimada":
         linhas.append("⚠️ Chance estimada: a casa não mostra o outro lado do mercado")
     uso = next((f" · {br(x['usadas'], 0)} de {br(x['maximo'], 0)} já usadas" for x in g if x.get("usadas") is not None and x.get("maximo")), "")
+    linhas.append(f"🕐 Lançada em {(quando(lancada) if lancada else agora()).astimezone():%d/%m às %H:%M}")
     linhas.append(f"⏳ Vale até {quando(p['inicio']).astimezone():%d/%m %H:%M} ou esgotar{uso}")
     linhas += ["", {"cheia": "🟩 <b>O bot recomenda essa entrada</b>",
                     "meia": "🟨 <b>O bot recomenda meia banca nessa entrada</b>",
@@ -347,7 +357,7 @@ def processar(db, tg, grupos):
         try:
             if vale_avisar(p):
                 extra = [historico_de(p), parecidas(db, p)]
-                texto, bs = texto_alerta(g, *extra), botoes(g, id_)
+                texto, bs = texto_alerta(g, *extra, lancada=dados["criada"]), botoes(g, id_)
                 m = enviar(db, tg, aba(p), texto, bs, imagem(p) if CFG["cartao"] else None)
                 db.execute("UPDATE apostas SET msg=?, texto=?, botoes=?, extra=?, visto=? WHERE id=?",
                            (m["message_id"], texto, json.dumps(bs), json.dumps(extra), json.dumps(retrato(g)), id_))
@@ -404,7 +414,7 @@ def atualizar(db, tg, grupos, vivo):
                 db.commit()
                 time.sleep(1)
             continue
-        texto = texto_alerta(g, *json.loads(r["extra"]), hora)
+        texto = texto_alerta(g, *json.loads(r["extra"]), hora, r["criada"])
         if antes["casas"] != depois["casas"]:
             bs = botoes(g, r["id"])
         trocou = antes["casas"][0] != depois["casas"][0] or antes["base"] != depois["base"]
@@ -439,12 +449,16 @@ def linhas_resultado(r):
 def dados_do_cartao(rs, sit):
     """O que o cartao do jogo mostra. Tambem serve para saber se algo mudou desde a ultima edicao."""
     times = sit["times"] if sit else [[n, None, None] for n in re.split(r"\s+vs\.?\s+", rs[0]["jogo"])][:2]
-    linhas = []
+    linhas, iguais = [], {}  # a mesma aposta, com a mesma odd, em varias casas: uma linha so, com o nome de todas
     for r, feitas in zip(rs, sit["pernas"] if sit else [[None] * 9] * len(rs)):
+        iguais.setdefault((r["pernas"], r["odd"], r["status"], r["rec"]), []).append((r, feitas))
+    for grupo in iguais.values():
+        r, feitas = grupo[0]
+        casas = ", ".join(dict.fromkeys(x["casas"] for x, _ in grupo))
         pernas = json.loads(r["pernas"])
         nomes = [resultados.titulo_perna(p) for p in pernas]
         citados = [t for t in times if len(pernas) == 1 and any(resultados.mesmo_nome(t[0], x) for x in (pernas[0]["escolha"], nomes[0][0]))]
-        pe = f"{br(r['odd'])} · {r['casas']}" + (" · o bot não recomendava" if r["rec"] == "nao" else "")
+        pe = f"{br(r['odd'])} · {casas}" + (" · o bot não recomendava" if r["rec"] == "nao" else "")
         linhas.append({"titulo": nomes[0][0] if len(pernas) == 1 else f"Múltipla · {len(pernas)} seleções",
                        "sub": f"{nomes[0][1]} · {pe}" if len(pernas) == 1 else pe, "status": r["status"],
                        "foto": next((f.foto for f in feitas if getattr(f, "foto", None)), None),
@@ -553,6 +567,7 @@ def perguntar(db, tg, r, texto):
         enviar(db, tg, "resultados", texto, bs)
 
 
+MESMA = "(jogo,inicio,pernas)=(SELECT jogo,inicio,pernas FROM apostas WHERE id=?)"  # a mesma aposta, em qualquer casa
 _quase = {}  # aposta -> green/red por gol visto uma vez: so vale na segunda leitura, porque o VAR pode anular
 
 
@@ -582,8 +597,9 @@ def conferir(db, tg):
                 fechar(db, r["id"], "sem_resultado")
                 continue
             pernas = "\n".join(f"▪️ {html.escape(x['mercado'])}: <b>{html.escape(x['escolha'])}</b>" for x in a["pernas"])
-            perguntar(db, tg, r, f"❓ <b>Qual foi o resultado?</b>\n{html.escape(r['jogo'])}\n{pernas}\n"
-                                 f"odd {br(r['odd'])} · {html.escape(r['casas'])}")
+            if not db.execute(f"SELECT 1 FROM apostas WHERE perguntada=1 AND status='pendente' AND {MESMA}", (r["id"],)).fetchone():  # uma pergunta vale para todas as casas
+                perguntar(db, tg, r, f"❓ <b>Qual foi o resultado?</b>\n{html.escape(r['jogo'])}\n{pernas}\n"
+                                     f"odd {br(r['odd'])} · {html.escape(r['casas'])}")
             db.execute("UPDATE apostas SET perguntada=1 WHERE id=?", (r["id"],))
             db.commit()
     revisar(db)
@@ -894,7 +910,9 @@ def atender(db, tg, u, membro=lambda quem: False):
             return
         quem, resp, abrir = c["from"]["id"], "", {}
         if acao in EMOJI and id_.isdigit():
-            fechar(db, int(id_), acao)
+            irmas = db.execute(f"SELECT id FROM apostas WHERE perguntada=1 AND status='pendente' AND {MESMA}", (int(id_),)).fetchall()
+            for i in {int(id_), *(x["id"] for x in irmas)}:
+                fechar(db, i, acao)
             tg("editMessageText", chat_id=onde, message_id=msg["message_id"], text=f"{msg.get('text', '')}\n\n{EMOJI[acao]} {NOME[acao]}")
         elif acao == "salvar" and id_.isdigit():
             novo = db.execute("INSERT OR IGNORE INTO salvas(usuario,aposta,criada) VALUES(?,?,?)", (quem, int(id_), agora().isoformat())).rowcount
@@ -947,7 +965,7 @@ def trabalhar(tg):
                 chegou.append(fila.get())
             for casa, odds, falhou in chegou:
                 vivo[casa] = (time.time(), odds, falhou)
-            grupos = juntar(vivo)
+            grupos = juntar(vivo, antigas(db))
             processar(db, tg, grupos)
             atualizar(db, tg, grupos, vivo)
             if time.time() >= proxima:

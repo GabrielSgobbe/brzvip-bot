@@ -148,8 +148,8 @@ def ler_evento(casa, dados, cfg):
 
 
 def chave(p):
-    """O codigo da odd e igual em todas as casas: serve para juntar repetidas."""
-    return f"{p['evento_id']}:" + ",".join(map(str, sorted(p["odd_ids"])))
+    """O codigo da odd e igual em todas as casas; o nome da casa no fim separa os cartoes: jogo:odds@casa."""
+    return f"{p['evento_id']}:{','.join(map(str, sorted(p['odd_ids'])))}@{p['casa']}"
 
 
 # ---------- chance real ----------
