@@ -1,0 +1,35 @@
+# ---- NUNCA vai para o GitHub ----
+# senha do bot no Telegram
+token*.txt
+.env*
+# chaves e endereco do servidor
+servidor.txt
+*.pem
+*.key
+*.ppk
+id_rsa*
+id_ed25519*
+oddnamira*
+# banco: clientes, telefones, bancas e apostas
+*.db
+*.db-*
+*.sqlite*
+# registro: tem o codigo de ativacao do bot
+*.log
+*.log.*
+
+# ---- nao precisa ir ----
+# programa do tunel (baixado em cada maquina) e o endereco atual do app
+cloudflared/
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.zip
+*.tar
+*.bak
+.claude/settings.local.json
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

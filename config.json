@@ -1,0 +1,17 @@
+{
+  "nome": "BRZVIP",
+  "casas": ["BR365", "99play", "VelvetSpin", "Betou", "Betaro", "Jogada7"],
+  "intervalo_segundos": 60,
+  "atualizar_jogo_distante_minutos": 30,
+  "stake": 50.0,
+  "valor_cheia": 0.05,
+  "valor_meia": 0.03,
+  "chance_minima": 0.4,
+  "chance_turbinada": 0.6,
+  "margem_suposta_por_perna": 0.08,
+  "peso_historico": 0.25,
+  "cartao": true,
+  "minhas_apostas": true,
+  "avisar_promocoes": false,
+  "hora_placar": 9
+}

@@ -1,0 +1,21 @@
+#!/bin/sh
+# Barra o commit que leva senha, chave ou banco, mesmo com "git add -f".
+# Ligar em cada copia do projeto: git config core.hooksPath .githooks
+
+ruins=$(git diff --cached --name-only --diff-filter=d |
+  grep -iE '(^|/)(token[^/]*\.txt|servidor\.txt|\.env[^/]*|id_rsa[^/]*|id_ed25519[^/]*|oddnamira[^/]*)$|\.(db|db-[a-z]+|sqlite[^/]*|log|log\.[0-9]+|pem|key|ppk)$|(^|/)cloudflared/')
+if [ -n "$ruins" ]; then
+  echo "COMMIT BARRADO. Estes arquivos nao podem ir para o GitHub:"
+  echo "$ruins"
+  echo "Tire com: git restore --staged <arquivo>"
+  exit 1
+fi
+
+# -G procura nas linhas que mudaram; mostra so o nome do arquivo, nunca a senha
+segredo=$(git diff --cached --name-only --diff-filter=d \
+  -G'[0-9]{8,10}:[A-Za-z0-9_-]{35}|BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{30}|github_pat_[A-Za-z0-9_]{30}')
+if [ -n "$segredo" ]; then
+  echo "COMMIT BARRADO. Parece ter senha ou chave escrita dentro de:"
+  echo "$segredo"
+  exit 1
+fi

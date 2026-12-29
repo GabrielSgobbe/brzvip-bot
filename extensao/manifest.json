@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "BRZVIP - Saldo automático",
+  "version": "1.4",
+  "description": "Lê o saldo que aparece na tela da casa e atualiza a sua banca no Telegram. Não vê senha e não aposta.",
+  "icons": {"128": "logo.png"},
+  "action": {"default_popup": "janela.html", "default_title": "Saldo automático"},
+  "permissions": ["storage", "scripting", "activeTab"],
+  "host_permissions": ["https://*.trycloudflare.com/*"],
+  "optional_host_permissions": ["https://*/*"],
+  "background": {"service_worker": "fundo.js"},
+  "content_scripts": [{
+    "matches": ["https://*.br365.cyou/*", "https://*.br365.xyz/*", "https://*.br365.io/*", "https://*.99play.io/*", "https://*.velvetspin.fun/*", "https://*.velvetspin.live/*", "https://*.beetou.fun/*", "https://*.betou.fun/*", "https://*.betarobet.com/*", "https://*.betaro.co/*", "https://*.jogada7.fun/*", "https://*.jogada7-1.fun/*"],
+    "js": ["casas.js", "leitor.js"]
+  }]
+}
