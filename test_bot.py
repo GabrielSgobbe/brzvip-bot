@@ -173,12 +173,80 @@ class Resultados(unittest.TestCase):
         ev = {"id": "1", "status": {"type": {"completed": False, "state": "in"}}}
         ap = lambda *ps: {"jogo": "A vs. B", "inicio": "", "esporte": 66, "pernas": [{"mercado": m, "escolha": e} for m, e in ps]}
         gol, canto, aberto = ("Ambas equipes marcam", "Sim"), ("1º tempo - total de escanteios", "Mais de 3,5"), ("Total de gols", "Mais de 2,5")
-        with mock.patch.object(r, "achar_jogo", lambda *a: ("x", ev)), mock.patch.object(r, "_pagina", lambda u: um):
+        with mock.patch.object(r, "achar_jogo", lambda *a: ("x", ev)), mock.patch.object(r, "_pagina", lambda u: um), mock.patch.object(r, "_livescore", lambda *a: None):
             self.assertEqual([r.apurar(ap(canto)), r.apurar(ap(canto)).gol, r.apurar(ap(gol, canto)).gol], ["green", False, True])
             self.assertEqual(r.apurar(ap(gol, aberto)), "aguardar")
             self.assertEqual(r.apurar(ap(aberto, ("Total de gols", "Menos de 1,5"))), "red")
 
+    def test_chutes_defesas_desarmes_e_handicap(self):
+        def time_(nome, lado, gols, ident, **est):
+            return ({"team": {"displayName": nome, "id": ident}, "score": str(gols), "homeAway": lado},
+                    {"team": {"displayName": nome}, "statistics": [{"name": k, "displayValue": str(v)} for k, v in est.items()]})
+        def atleta(nome, i, **st):
+            return {"athlete": {"displayName": nome, "id": i}, "starter": True, "stats": [{"name": k, "value": float(v)} for k, v in st.items()]}
+        a, b = time_("Hull City", "home", 0, "306", totalShots=2, foulsCommitted=13, totalTackles=12), time_("Leeds United", "away", 5, "357", totalShots=15, foulsCommitted=4, totalTackles=9)
+        jogo = {"header": {"id": "9", "competitions": [{"status": {"type": {"name": "STATUS_FULL_TIME"}}, "competitors": [a[0], b[0]]}]}, "boxscore": {"teams": [a[1], b[1]]},
+                "rosters": [{"team": {"id": "357"}, "roster": [atleta("James Trafford", "1", saves=2), atleta("Ao Tanaka", "2", totalShots=2), atleta("Sandro Tonali", "3", totalShots=1)]}]}
+        p = lambda m, e: r._perna_futebol({"mercado": m, "escolha": e}, jogo)
+        for m, e, certo in (("Total (mais/menos) Chutes Hull", "Mais de 9,5", "red"), ("Total (mais/menos) Chutes 1", "Mais de 8,5", "red"),
+                            ("Total (mais/menos) Chutes Leeds (incluindo Prorrogação)", "Mais de 14,5", "green"), ("Totais chutes", "Mais de 16,5", "green"),
+                            ("1X2 Totais chutes", "Leeds", "green"), ("1X2 Totais chutes", "Empate", "red"), ("Total de Faltas", "Menos de 17,5", "green"),
+                            ("Total de Defesas do Goleiro (James Trafford) (incl. Prorrogação)", "Mais de 1,5", "green"),
+                            ("Jogador - Sandro Tolali (LEE) Total de Chutes", "Mais de 0,5", "green"),  # a casa errou uma letra
+                            ("Handicap", "Hull (+5)", "anulada"), ("Handicap", "Leeds (-4,5)", "green"), ("Handicap", "Hull (+4,5)", "red"),
+                            ("Empate devolve aposta", "Hull", "red"), ("2 - Total de Gols", "Mais de 4,5", "green")):
+            self.assertEqual(p(m, e), certo, (m, e))
+        self.assertIsNone(p("Handicap", "Hull (+4,75)"))
+        self.assertIsNone(p("Total (mais/menos) Chutes a gol Hull", "Mais de 1,5"))
+        ficha = {"splits": {"categories": [{"stats": [{"name": "totalTackles", "value": 2.0}]}]}}
+        desarme = ("Desarmes do jogador (Ao Tanaka (LEE))", "Mais de 1,5")
+        with mock.patch.object(r, "_pagina", lambda u: ficha):
+            self.assertEqual((p(*desarme), p(*desarme).feito), ("green", 2))
+        with mock.patch.object(r, "_pagina", side_effect=urllib.error.URLError("fora")):
+            self.assertIsNone(p(*desarme))
+        self.assertEqual(r.titulo_perna({"mercado": desarme[0], "escolha": desarme[1]}), ("Ao Tanaka", "desarmes · Mais de 1,5"))
+        a[1]["statistics"][0]["displayValue"] = b[1]["statistics"][0]["displayValue"] = "0"
+        self.assertIsNone(p("Totais chutes", "Menos de 16,5"))  # tudo zerado: a liga nao tem a estatistica
+
+    def test_livescore_como_reserva(self):
+        def jogo(eps, a="Hull City", gols=("0", "5"), hora=20261229193000):
+            return {"Eid": "7", "Eps": eps, "Esd": hora, "Tr1": gols[0], "Tr2": gols[1], "Trh1": "0", "Trh2": "3", "T1": [{"Nm": a}], "T2": [{"Nm": "Leeds United"}]}
+        est = {"Stat": [{"Tnb": n, "Shon": s, "Shof": 0, "Shbl": 0, "Fls": 9, "Cos": 3, "Ycs": 1, "Rcs": 0, "YRcs": 0} for n, s in ((1, 2), (2, 15))]}
+        pernas = lambda *ps: [{"mercado": m, "escolha": e} for m, e in ps]
+        def abrir(evs, espn, *ps):
+            pag = lambda u: est if "/statistics/" in u else {"Stages": [{"Events": evs}]} if "livescore" in u else resumo
+            ap = {"jogo": "Hull vs. Leeds", "inicio": "2026-12-29T19:30:00Z", "esporte": 66, "pernas": pernas(*ps)}
+            with mock.patch.object(r, "achar_jogo", espn), mock.patch.object(r, "_pagina", pag):
+                return r.apurar(ap), r.situacao(ap["jogo"], ap["inicio"], 66, [ap["pernas"]])
+        def fora(*a):
+            raise OSError("fora do ar")
+        cs = [{"team": {"displayName": n}, "score": g, "homeAway": h} for n, g, h in (("Hull City", "0", "home"), ("Leeds United", "5", "away"))]
+        def espn(nome, estado, acabou):
+            st = {"period": 2, "type": {"name": nome, "state": estado, "completed": acabou}}
+            comp = {"status": st, "competitors": cs}
+            resumo.update({"header": {"id": "1", "competitions": [comp]}})
+            return lambda *a: ("soccer/all", {"id": "1", "status": st, "competitions": [comp]})
+        resumo, chutes, gols = {}, ("Totais chutes", "Mais de 16,5"), ("Total de gols", "Mais de 4,5")
+        for fonte in (fora, lambda *a: None, espn("STATUS_SECOND_HALF", "in", False)):  # fora do ar, sem o jogo, atrasada
+            res, sit = abrir([jogo("FT")], fonte, chutes, gols)
+            self.assertEqual((res, sit["fase"], [t[1] for t in sit["times"]]), ("green", "final", ["0", "5"]))
+        self.assertEqual(abrir([jogo("FT")], espn("STATUS_FULL_TIME", "post", True), chutes)[0], "green")  # a ESPN sem a estatistica
+        self.assertEqual(abrir([jogo("FT", gols=("0", "4"))], espn("STATUS_SECOND_HALF", "in", False), ("Total de Faltas", "Menos de 30,5"))[0], "aguardar")  # placares diferentes
+        self.assertEqual(abrir([], espn("STATUS_FULL_TIME", "post", True), gols)[0], "green")  # o LiveScore sem o jogo
+        with self.assertRaises(OSError):
+            abrir([], fora, gols)
+        sem = lambda *a: None
+        res, sit = abrir([jogo("58'")], sem, gols)
+        self.assertEqual((res, res.certo, sit["tempo"]), ("green", True, "2º tempo"))
+        self.assertEqual(abrir([jogo("58'")], sem, ("1º tempo - total de escanteios", "Menos de 4,5"))[0], "aguardar")  # sem narracao
+        self.assertIsNone(abrir([jogo("AET")], sem, gols)[0])  # prorrogacao: pergunta
+        for ev in (jogo("NS"), jogo("Postp."), jogo("FT", "Hull City U21"), jogo("FT", hora=20261229123000)):
+            self.assertEqual(abrir([ev], sem, gols), (None, None))
+        self.assertEqual([r._estado_ls(e)["period"] for e in ("45+2'", "46'", "90+3'", "HT")], [1, 2, 2, 1])
+
     def test_nomes(self):
+        self.assertTrue(r.quase_o_mesmo("Sandro Tolali", "Sandro Tonali"))
+        self.assertFalse(r.quase_o_mesmo("Jacob Murphy", "Josh Murphy"))
         self.assertTrue(r.mesmo_nome("Hull", "Hull City"))
         self.assertTrue(r.mesmo_nome("Famalicao", "FC Famalicão"))
         for casa, espn in (("Nacional Madeira", "C.D. Nacional"), ("Sheffield Utd", "Sheffield United"), ("QPR", "Queens Park Rangers"),
@@ -456,7 +524,9 @@ class Fluxo(unittest.TestCase):
             st, m = rodada()
             self.assertEqual(st, ["green", "pendente"])  # gol espera a segunda leitura
             self.assertIn("✅ 1 green · ⏳ 1 em jogo", m[0][1]["text"])
-            st, m = rodada()
+            self.assertEqual(rodada(), (["green", "pendente"], []))  # nem 2 minutos: o VAR ainda pode anular
+            with mock.patch.object(bot, "VAR", 0):
+                st, m = rodada()
             self.assertEqual((st, {x for x, _ in m}), (["green", "green"], {"editMessageText"}))  # no mesmo cartao
             self.assertEqual(rodada()[1], [])
             res.update({1: "green", 2: "red"})  # fim do jogo: o gol tinha sido anulado

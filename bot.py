@@ -587,7 +587,8 @@ def perguntar(db, tg, r, texto):
 
 
 MESMA = "(jogo,inicio,pernas)=(SELECT jogo,inicio,pernas FROM apostas WHERE id=?)"  # a mesma aposta, em qualquer casa
-_quase = {}  # aposta -> green/red por gol visto uma vez: so vale na segunda leitura, porque o VAR pode anular
+_quase = {}  # aposta -> (green/red por gol, quando foi visto): so vale se continuar igual 2 minutos depois, porque o VAR pode anular
+VAR = 110  # segundos
 
 
 def conferir(db, tg):
@@ -604,9 +605,12 @@ def conferir(db, tg):
             res = "aguardar"
         espera = agora() - quando(r["inicio"])
         cedo = getattr(res, "certo", False)
-        if cedo and res.gol and _quase.get(r["id"]) != res:
-            _quase[r["id"]] = res
-            continue
+        if cedo and res.gol:
+            visto = _quase.get(r["id"])
+            if not visto or visto[0] != res:
+                visto = _quase[r["id"]] = (res, time.time())
+            if time.time() - visto[1] < VAR:
+                continue
         _quase.pop(r["id"], None)
         if res in EMOJI:
             db.execute("UPDATE apostas SET antecipada=? WHERE id=?", (int(cedo), r["id"]))
@@ -993,7 +997,7 @@ def trabalhar(tg):
             processar(db, tg, grupos)
             atualizar(db, tg, grupos, vivo)
             if time.time() >= proxima:
-                proxima = time.time() + 120
+                proxima = time.time() + 60
                 conferir(db, tg)
                 corrigir_tabelas(db, tg)
             hoje = f"{datetime.now():%Y-%m-%d}"
