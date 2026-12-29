@@ -3,7 +3,7 @@ import io
 import urllib.request
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 L = 800
 BRANCO, CINZA, VERDE = (255, 255, 255), (181, 181, 181), (62, 214, 120)
@@ -212,13 +212,13 @@ def _marca(tam):
     return logo
 
 
-def _logo_solto(alt):
-    """So o desenho prateado e o nome, sem o disco preto: o que e escuro no logo fica transparente."""
+def _nome_marca(alt):
+    """So o nome BRZ, com a letra do logo e sem o emblema."""
     with Image.open(Path(__file__).with_name("logo-transparente.png")) as arquivo:
         logo = arquivo.convert("RGBA")
-    claro = logo.convert("L").point(lambda v: max(0, min(255, (v - 45) * 3)))
-    logo.putalpha(ImageChops.multiply(claro, logo.getchannel("A")))
-    return logo.resize((round(logo.width * alt / logo.height), alt), Image.LANCZOS)
+    nome = logo.crop((0, round(logo.height * .815), logo.width, logo.height))
+    nome = nome.crop(nome.getchannel("A").point(lambda v: 255 * (v > 40)).getbbox())
+    return nome.resize((round(nome.width * alt / nome.height), alt), Image.LANCZOS)
 
 
 def _fc(tam, peso="Bold"):
@@ -237,7 +237,7 @@ def jogo(c):
     PRETO, OSSO, APAGADO, FIO = (15, 16, 18), (244, 243, 239), (146, 150, 156), (50, 53, 58)
     vivo = c["fase"] == "vivo"
     alturas = [184 if len(l["pernas"]) == 1 else 156 + 62 * len(l["pernas"]) for l in c["linhas"]]
-    topo = 690
+    topo = 600
     H = topo + sum(alturas) + 110
     img = Image.new("RGBA", (W, H), PRETO)
     d = ImageDraw.Draw(img)
@@ -258,17 +258,19 @@ def jogo(c):
         fig = fig.resize((max(1, int(fig.width * k)), max(1, int(fig.height * k))), Image.LANCZOS)
         img.alpha_composite(fig, (int(cx - fig.width / 2), int(cy + alt / 2 - fig.height) if rodape else int(cy - fig.height / 2)))
 
-    img.alpha_composite(_logo_solto(168), (M, 44))
-    w = escrever((W - M, 104), "EM ANDAMENTO" if vivo else "RESULTADO FINAL", OSSO, 62, "rm")
+    colar(_nome_marca(46), W / 2, 84, 400, 46)
+    x = M
     if vivo:
-        d.ellipse((W - M - w - 46, 92, W - M - w - 20, 118), TINTA["red"])
-    escrever((W - M, 164), " · ".join(x for x in (c["tempo"], c["data"]) if x), APAGADO, 44, "rm", 700, "Medium")
+        d.ellipse((M, 71, M + 26, 97), TINTA["red"])
+        x += 46
+    escrever((x, 84), "EM ANDAMENTO" if vivo else "RESULTADO FINAL", OSSO, 54, "lm")
+    escrever((W - M, 84), " · ".join(x for x in (c["tempo"], c["data"]) if x), APAGADO, 46, "rm", 560, "Medium")
 
     gols = [t[1] for t in c["times"]]
     tem_placar = None not in gols
     n = [int(g) if str(g).isdigit() else 0 for g in gols]
     for i, (nome, g, escudo) in enumerate(c["times"]):
-        y = 330 + 164 * i
+        y = 240 + 164 * i
         fig = _figura(escudo)
         colar(fig, M + 66, y, 132, 132)
         perdeu = tem_placar and not vivo and n[i] < n[1 - i]
@@ -292,7 +294,7 @@ def jogo(c):
     for l, alt, foto, fig in zip(c["linhas"], alturas, fotos, figs):
         s = l["status"]
         d.line([(M, y), (dir_, y)], FIO, 3)
-        d.rectangle((M, y + 18, M + 222, y + alt - 18), TINTA[s])
+        d.rounded_rectangle((M, y + alt / 2 - 70, M + 222, y + alt / 2 + 70), 36, TINTA[s])
         escrever((M + 111, y + alt / 2), {"green": "GREEN", "red": "RED", "anulada": "DEVOLVIDA", "pendente": "EM JOGO" if vivo else "CONFERINDO"}[s],
                  BRANCO, 64, "mm", 194)
         if foto:
