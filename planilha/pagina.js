@@ -2,23 +2,40 @@ const $ = s => document.querySelector(s), rs = v => v.toLocaleString('pt-BR', {s
 const el = (tag, texto, classe) => { const e = document.createElement(tag); if (texto != null) e.textContent = texto; if (classe) e.className = classe; return e; };
 const hora = t => new Date(t).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
 const NOMES = {green: 'Green', red: 'Red', pendente: 'Pendente', cashout: 'Cashout', devolvida: 'Devolvida'};
-let E = {}, lista = [], falhas = {}, rodando = false;
+let E = {}, lista = [], dias = [], falhas = {}, rodando = false;
+
+function fechar(tabela, nome, grupos, rotulo) {  // uma linha por casa ou por dia, com o total no fim
+  const linha = (n, r, tag = 'td') => {
+    const tr = el('tr'), v = [n, r.total, r.green, r.red, r.pendente, rs(r.apostado), rs(r.voltou), rs(r.lucro), pc(r.acerto), pc(r.roi)];
+    tr.append(...v.map((x, i) => el(tag, x, (i ? 'n ' : '') + (i === 7 ? r.lucro > 0 ? 'green' : r.lucro < 0 ? 'red' : '' : '')))); return tr;
+  };
+  const cab = el('tr'); cab.append(...[nome, 'Apostas', 'Green', 'Red', 'Pendente', 'Apostado', 'Voltou', 'Lucro', 'Acerto', 'ROI'].map((x, i) => el('th', x, i ? 'n' : '')));
+  const thead = el('thead'), tbody = el('tbody'), tfoot = el('tfoot');
+  thead.append(cab); tbody.append(...grupos.map(([k, r]) => linha(rotulo(k), r))); if (grupos.length > 1) tfoot.append(linha('Total', resumo(lista)));
+  tabela.replaceChildren(thead, tbody, tfoot);
+}
 
 async function pintar() {
   E = {apostas: {}, lidas: {}, sites: {}, paginas: {}, ...await chrome.storage.local.get(['apostas', 'lidas', 'sites', 'paginas', 'grupo', 'ligacao'])};
-  const todas = Object.values(E.apostas), grupo = E.grupo?.lista || null, hoje = diaDe(new Date().toISOString());
-  const dias = [...new Set([hoje, ...todas.map(a => diaDe(a.criada))])].sort().reverse(), antes = $('#dia').value;
-  $('#dia').replaceChildren(...dias.map(d => new Option(d === hoje ? 'Hoje' : d.split('-').reverse().join('/'), d)), new Option('Todos os dias', 'todos'));
-  $('#dia').value = antes && (antes === 'todos' || dias.includes(antes)) ? antes : hoje;
-  const dia = $('#dia').value;
-  lista = emOrdem(todas.filter(a => dia === 'todos' || diaDe(a.criada) === dia));
+  const todas = Object.values(E.apostas), grupo = E.grupo?.lista || null, hoje = paraDia(new Date()), tipo = $('#tipo').value;
+  const atual = periodoDe(hoje, tipo), periodos = [...new Set([atual, ...todas.map(a => periodoDe(diaDe(a.criada), tipo))])].sort().reverse(), antes = $('#periodo').value;
+  const AGORA = {dia: 'Hoje', semana: 'Esta semana', mes: 'Este mês'};
+  $('#periodo').replaceChildren(...periodos.map(p => new Option(p === atual && AGORA[tipo] ? `${AGORA[tipo]} (${nomePeriodo(p, tipo)})` : nomePeriodo(p, tipo), p)));
+  $('#periodo').value = periodos.includes(antes) ? antes : atual; $('#periodo').hidden = tipo === 'tudo';
+  const periodo = $('#periodo').value;
+  lista = emOrdem(todas.filter(a => periodoDe(diaDe(a.criada), tipo) === periodo));
+  dias = separar(lista, a => diaDe(a.criada)).sort(([x], [y]) => x < y ? -1 : 1);
+  $('#copiar').textContent = tipo === 'dia' ? 'Copiar para a planilha' : 'Copiar fechamento';
+  $('#fechamento').hidden = !lista.length; $('#blocoDias').hidden = tipo === 'dia';
+  fechar($('#porCasa'), 'Casa', separar(lista, a => a.casa), x => x);
+  fechar($('#porDia'), 'Dia', dias, d => nomePeriodo(d, 'dia'));
 
   const r = resumo(lista), quadro = (nome, valor, classe, extra) => { const d = el('div'); d.append(el('span', nome), el('b', valor, classe)); if (extra) d.append(el('small', extra)); return d; };
   $('#numeros').replaceChildren(
     quadro('Apostado', rs(r.apostado), '', `${r.total} ${r.total === 1 ? 'aposta' : 'apostas'}`), quadro('Já voltou', rs(r.voltou)),
     quadro('Ainda pode voltar', rs(r.possivel), '', `${r.pendente} em aberto, ${rs(r.aberto)}`), quadro('Lucro', rs(r.lucro), r.lucro > 0 ? 'green' : r.lucro < 0 ? 'red' : ''),
     quadro('Acerto', pc(r.acerto), '', `${r.green} green, ${r.red} red`), quadro('ROI', pc(r.roi)));
-  $('#copiar').disabled = !lista.length;
+  $('#copiar').disabled = $('#baixar').disabled = !lista.length;
 
   $('#tabela').hidden = !lista.length;
   $('#tabela tbody').replaceChildren(...lista.map(a => {
@@ -32,7 +49,7 @@ async function pintar() {
     return tr;
   }));
 
-  const perdidas = grupo && dia !== 'todos' ? semApostar(grupo, todas, dia) : [];
+  const perdidas = grupo && tipo === 'dia' ? semApostar(grupo, todas, periodo) : [];
   $('#fora').hidden = !perdidas.length;
   $('#fora summary').textContent = `Saiu no grupo e você não apostou: ${perdidas.length}`;
   $('#perdidas').replaceChildren(...perdidas.map(g => { const li = el('li'); li.append(el('b', g.odd.toLocaleString('pt-BR', {minimumFractionDigits: 2})), el('span', g.pernas.map(p => `${p.escolha} (${p.mercado})`).join(' + ')), el('span', `${g.jogo} · ${g.casas.join(', ')}`, 'fraco')); return li; }));
@@ -85,11 +102,19 @@ $('#atualizar').onclick = async () => {
   $('#aviso').textContent = (ruins.length ? `Não consegui ler: ${ruins.join(', ')}. Entre na conta e tente de novo.` : 'Tudo lido.') + erro;
   pintar();
 };
+function baixar() {
+  const tipo = $('#tipo').value, p = $('#periodo').value, a = el('a');
+  a.href = URL.createObjectURL(gerarPlanilha(tipo === 'tudo' ? 'Todas as apostas lidas' : nomePeriodo(p, tipo), lista, E.grupo?.lista || null));
+  a.download = `Minhas apostas ${tipo === 'tudo' ? 'tudo' : p}.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  $('#aviso').textContent = `Planilha salva na pasta Downloads: ${a.download}`;
+}
+$('#baixar').onclick = baixar;
 $('#copiar').onclick = async () => {
-  await navigator.clipboard.writeText(linhas(lista));
-  $('#aviso').textContent = `${lista.length} ${lista.length === 1 ? 'linha copiada' : 'linhas copiadas'}. Na planilha, clique na célula B12 do dia e cole (Ctrl+V).`;
+  const dia = $('#tipo').value === 'dia';
+  await navigator.clipboard.writeText(dia ? linhas(lista) : linhasFechamento(dias));
+  $('#aviso').textContent = dia ? `${lista.length} ${lista.length === 1 ? 'linha copiada' : 'linhas copiadas'}. Na planilha, clique na célula B12 do dia e cole (Ctrl+V).` : 'Fechamento copiado, uma linha por dia. Cole numa aba vazia da planilha (Ctrl+V).';
 };
-$('#dia').onchange = pintar;
+$('#tipo').onchange = pintar; $('#periodo').onchange = pintar;
 $('#ligar').onsubmit = async e => {
   e.preventDefault();
   let l = null;
@@ -118,4 +143,10 @@ $('#endereco').onsubmit = async e => {
   $('#novo').value = ''; $('#aviso').textContent = `Endereço da ${casa} salvo.`;
 };
 chrome.storage.onChanged.addListener(pintar);
-pintar();
+if (location.hash === '#recarregar') chrome.runtime.reload();  // depois de trocar os arquivos da extensao
+else pintar().then(async () => {
+  if (location.hash !== '#fechar-mes') return;  // atalho: le tudo e ja baixa a planilha do mes
+  $('#tipo').value = 'mes'; await $('#atualizar').onclick(); await pintar();
+  const aviso = $('#aviso').textContent;
+  if (lista.length) { baixar(); $('#aviso').textContent += '. ' + aviso; }
+});
