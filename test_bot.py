@@ -318,8 +318,10 @@ class Fluxo(unittest.TestCase):
         for _ in range(2):  # a segunda vez nao muda nada
             bot.arrumar_topicos(self.db, self.tg)
         m = [m for m, _ in self.tg.msgs]
-        self.assertEqual((m.count("createForumTopic"), m.count("editForumTopic"), m.count("hideGeneralForumTopic")), (4, 1, 1))
-        self.assertEqual(self.tg.msgs[2][1], {"chat_id": "7", "message_thread_id": 5, "name": "Odds de valor", "icon_custom_emoji_id": "d"})
+        self.assertEqual((m.count("createForumTopic"), m.count("editForumTopic"), m.count("closeForumTopic")), (4, 1, 5))
+        self.assertEqual((m.count("unhideGeneralForumTopic"), m.count("reopenGeneralForumTopic")), (1, 1))  # so na geral as pessoas escrevem
+        self.assertEqual([d["message_thread_id"] for x, d in self.tg.msgs if x == "closeForumTopic"][0], 5)
+        self.assertEqual(next(d for x, d in self.tg.msgs if x == "editForumTopic"), {"chat_id": "7", "message_thread_id": 5, "name": "Odds de valor", "icon_custom_emoji_id": "d"})
         bot.gravar(self.db, "topico_arriscada", 88)
         bot.processar(self.db, self.tg, {"c": [p]})  # turbinada com chance baixa: nao sai
         self.assertNotIn("sendMessage", [m for m, _ in self.tg.msgs])

@@ -86,6 +86,7 @@ O grupo em que o bot está ativo fica no `bot.db`, não no código.
 
 - O funcionamento copia o grupo de referência: toda Golden Boost sai na aba principal, sem filtro de porcentagem.
 - Só cinco abas: Odds de valor, Outras turbinadas, Resultados, Tabela de lucro e Minhas apostas. Nomes curtos, um ícone só.
+- Nessas cinco só o bot escreve (ficam fechadas). As pessoas conversam só na aba geral do Telegram.
 - A marca visível é BRZVIP, nunca "Odd na Mira".
 - O cartão da aposta usa o logo e as cores da casa. Visual liso: sem degradê, listra ou etiqueta em pílula.
 - Resultado: um cartão por jogo, atualizado até green, red ou devolvida.
