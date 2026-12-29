@@ -128,7 +128,7 @@ function linhasFechamento(dias) {  // colunas: dia, apostas, green, red, pendent
 }
 
 // ---------- texto curto, no jeito da planilha: EVAN MOBLEY 10 REBOT/ASSIST ----------
-const CURTO = [[/^pts-reb-ast/, 'PRA'], [/^pts-reb/, 'PONT/REBOT'], [/^pts-ast/, 'PONT/ASSIST'], [/^reb\.?-ast/, 'REBOT/ASSIST'], [/^pontos/, 'PONTOS'], [/^rebotes/, 'REBOT'], [/^assist/, 'ASSIST'], [/3 pontos|cestas? de (3|tres)|triplos/, 'CESTA DE 3']];
+const CURTO = [[/^pts-reb-ast/, 'PRA'], [/^pts-reb/, 'PONT/REBOT'], [/^pts-ast/, 'PONT/ASSIST'], [/^reb\.?-ast/, 'REBOT/ASSIST'], [/^pontos/, 'PONTOS'], [/^rebotes/, 'REBOT'], [/^assist/, 'ASSIST'], [/^3pt|3 pontos|cestas? de (3|tres)|triplos/, 'CESTA DE 3']];
 function curto(a) {
   return a.jogos.map(j => {
     let dono = false;

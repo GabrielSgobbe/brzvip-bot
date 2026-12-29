@@ -56,7 +56,7 @@ async function pintar() {
 
   $('#casas').replaceChildren(...Object.keys(CASAS).map(c => {
     const li = el('li'), x = E.lidas[c], a = el('a', 'Abrir minhas apostas'); a.href = historico(c)[0]; a.target = '_blank'; a.rel = 'noreferrer';
-    li.append(el('b', c), el('span', (falhas[c] ? 'Não consegui ler agora. Entre na sua conta e tente de novo. ' : '') + (x ? `Lida em ${hora(x.quando)}${x.completo ? '' : ', mas a lista veio incompleta'}` : falhas[c] ? '' : 'Ainda não lida'), falhas[c] || x && !x.completo ? 'pendente' : 'fraco'), a);
+    li.append(el('b', c), el('span', (falhas[c] ? c === 'Jogada7' ? 'Nenhuma aposta apareceu. Se você não apostou nela, está certo. ' : 'Não consegui ler agora. Entre na sua conta e tente de novo. ' : '') + (x ? `${todas.filter(a => a.casa === c).length} apostas, lida em ${hora(x.quando)}${x.completo ? '' : ', mas a lista veio incompleta'}` : falhas[c] ? '' : 'Ainda não lida'), falhas[c] || x && !x.completo ? 'pendente' : 'fraco'), a);
     return li;
   }));
   $('#ligado').textContent = !E.ligacao ? 'Sem o código, as apostas aparecem do mesmo jeito, mas sem a comparação com o grupo.' : E.grupo ? `Ligado. ${E.grupo.lista.length} odds do grupo, recebidas em ${hora(E.grupo.quando)}.` : 'Código salvo. Toque em Atualizar tudo.';
@@ -98,8 +98,8 @@ $('#atualizar').onclick = async () => {
   $('#aviso').textContent = 'Lendo as casas. Vão abrir abas ao fundo, que fecham sozinhas.';
   const [erro] = await Promise.all([lerGrupo(), ...Object.keys(CASAS).map(lerCasa)]);
   rodando = false; $('#atualizar').disabled = false; $('#atualizar').textContent = 'Atualizar tudo';
-  const ruins = Object.keys(falhas);
-  $('#aviso').textContent = (ruins.length ? `Não consegui ler: ${ruins.join(', ')}. Entre na conta e tente de novo.` : 'Tudo lido.') + erro;
+  const ruins = Object.keys(falhas).filter(c => c !== 'Jogada7'), vazia = falhas.Jogada7 ? ' Na Jogada7 não apareceu nenhuma aposta.' : '';
+  $('#aviso').textContent = (ruins.length ? `Não consegui ler: ${ruins.join(', ')}. Entre na conta e tente de novo.` : 'Tudo lido.') + vazia + erro;
   pintar();
 };
 function baixar() {
