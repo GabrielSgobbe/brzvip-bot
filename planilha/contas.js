@@ -1,11 +1,14 @@
 // Contas puras: arrumar a aposta que veio da casa, casar com o grupo, somar e montar as linhas da planilha.
+// Tem que ter todas as casas do grupo (config.json); o test_bot.py confere.
 const CASAS = {
   BR365: {re: /^br365$/, site: 'https://br365.cyou', planilha: 'BR365'},
   '99play': {re: /^99play$/, site: 'https://99play.io', planilha: '99PLAY'},
   VelvetSpin: {re: /^velvetspin$/, site: 'https://velvetspin.fun', planilha: 'VELVET'},
   Betou: {re: /^bee?tou$/, site: 'https://beetou.fun', planilha: 'BETOU'},
   Betaro: {re: /^betaro(bet)?$/, site: 'https://betarobet.com', planilha: 'BETARO'},
+  Jogada7: {re: /^jogada7(-\d+)?$/, site: 'https://jogada7.fun', planilha: 'JOGADA7', arrumar: arrumarJ7, gancho: 'gancho-jogada7.js', paginas: ['/apostas']},
 };
+for (const c of Object.values(CASAS)) { c.arrumar ??= arrumar; c.gancho ??= 'gancho.js'; c.paginas ??= ['/sports?bt-path=%2Fbets#/betHistory']; }
 const siteDe = host => host.split('.').slice(/\.(com|bet|net|org)\.br$/.test(host) ? -3 : -2).join('.');
 const casaDe = host => Object.keys(CASAS).find(c => CASAS[c].re.test(siteDe(host).split('.')[0])) || null;
 
@@ -34,6 +37,25 @@ function arrumar(b, casa) {
     })),
   };
 }
+function arrumarJ7(b, casa) {
+  const feita = b?.validatedAt || b?.createdAt;
+  if (!b?.code || !feita || isNaN(instante(String(feita))) || !Array.isArray(b.groups) || !(num(b.stake) > 0)) return null;
+  // so conta o bilhete que valeu: codigo ainda nao validado, vencido ou recusado nao e aposta
+  const situacao = b.status === 'validated' ? {won: 'green', lost: 'red', void: 'devolvida', cashout: 'cashout'}[b.result] || 'pendente' : b.status === 'cancelled' && b.validatedAt ? 'devolvida' : null;
+  if (!situacao) return null;
+  const gratis = !!b.freeBet, valor = gratis ? 0 : num(b.stake), odd = num(b.priceFinal ?? b.pricePre);  // aposta gratis nao tira dinheiro da pessoa
+  const cheio = centavos(num(b.stake) * (gratis ? odd - 1 : odd));
+  const nome = t => typeof t === 'string' ? t : t?.name || '';
+  return {
+    chave: casa + '|' + b.code, casa, id: b.code, criada: String(feita), situacao, valor, odd, gratis,
+    voltou: centavos({green: num(b.payout) || cheio, red: 0, cashout: num(b.payout), devolvida: gratis ? 0 : num(b.payout) || valor, pendente: 0}[situacao]),
+    possivel: situacao === 'pendente' ? num(b.payoutPotential) || cheio : 0,
+    jogos: b.groups.map(g => ({
+      evento: num(g.matchId), jogo: [nome(g.teams?.home ?? g.home), nome(g.teams?.away ?? g.away)].filter(Boolean).join(' x '),
+      pernas: (g.legs || []).map(l => ({id: 'j7:' + String(l.key ?? '').split('|').slice(1).join('|'), mercado: String(l.market ?? '').trim(), escolha: String(l.label ?? '').trim()})),
+    })),
+  };
+}
 function time(p, jogo) {  // algumas casas escrevem 1/X/2 no lugar do time
   const e = String(p.escolha ?? '').trim(), t = String(jogo ?? '').split(/\s+vs?\.?\s+/i);
   return t.length === 2 && /^vencedor|1x2$/i.test(String(p.mercado ?? '').trim()) ? {1: t[0], 2: t[1], X: 'Empate'}[e] || e : e;
@@ -45,8 +67,8 @@ const texto = ps => ps.map(p => simples(p.mercado) + '|' + simples(p.escolha)).s
 
 function noGrupo(a, grupo) {
   if (a.jogos.length !== 1) return null;  // multipla: o grupo so manda aposta de um jogo
-  const {evento, pernas} = a.jogos[0], ids = pernas.map(p => p.id).sort((x, y) => x - y);
-  const achados = grupo.filter(g => g.evento === evento && (igual([...g.odds].sort((x, y) => x - y), ids) || igual(texto(g.pernas), texto(pernas))));
+  const {evento, pernas} = a.jogos[0], ids = pernas.map(p => String(p.id)).sort();
+  const achados = grupo.filter(g => g.evento === evento && (igual(g.odds.map(String).sort(), ids) || igual(texto(g.pernas), texto(pernas))));
   const daCasa = achados.filter(g => g.casas.includes(a.casa)), lista = daCasa.length ? daCasa : achados;
   if (!lista.length) return null;
   const feita = instante(a.criada), antes = lista.filter(g => instante(g.criada) <= feita);
@@ -92,7 +114,7 @@ function curto(a) {
       if (/^vencedor do encontro/.test(m)) { dono = p.escolha !== 'Empate'; return dono ? `Vitoria ${p.escolha}` : 'Empate'; }
       return `${p.escolha} ${p.mercado.replace(/\s*\([^)]*prorroga[^)]*\)/gi, '')}`;
     }).join(' + ');
-    return dono ? t : `${t} - ${j.jogo}`;
+    return dono || !j.jogo ? t : `${t} - ${j.jogo}`;
   }).join(' / ').toUpperCase();
 }
 
@@ -102,7 +124,7 @@ function linhas(lista) {  // colunas B a H: casa, aposta, odd, valor, resultado,
   const n = v => v.toFixed(2).replace('.', ',');
   return emOrdem(lista).map(a => [
     CASAS[a.casa].planilha,
-    (curto(a) + ({cashout: ' (CASHOUT)', devolvida: ' (DEVOLVIDA)'}[a.situacao] || '')).replace(/[\t\r\n]+/g, ' ').replace(/^[=+@-]/, "'$&"),  // nunca vira formula
+    (curto(a) + (a.gratis ? ' (GRATIS)' : '') + ({cashout: ' (CASHOUT)', devolvida: ' (DEVOLVIDA)'}[a.situacao] || '')).replace(/[\t\r\n]+/g, ' ').replace(/^[=+@-]/, "'$&"),  // nunca vira formula
     n(a.odd), n(a.valor), {green: 'Green', red: 'Red', pendente: 'Pendente'}[a.situacao] || '',  // a planilha so aceita esses tres
     a.situacao === 'pendente' ? '' : n(lucro(a)), a.voltou > 0 ? 'SIM' : '',
   ].join('\t')).join('\n');

@@ -841,6 +841,15 @@ class MiniApp(unittest.TestCase):
         self.assertEqual(json.loads(self.pedir("/api/desligar", {})[1])["banca"]["extensao"], False)
         self.assertEqual(ler(nova, casa="BR365", saldo=7)[0], 401)
 
+    @unittest.skipUnless((Path(app.__file__).parent / "planilha").exists(), "a extensao nao vai para o servidor")
+    def test_planilha_tem_todas_as_casas_do_grupo(self):
+        pasta = Path(app.__file__).parent / "planilha"
+        casas = (pasta / "contas.js").read_text(encoding="utf-8").split("const CASAS = {")[1].split("\n};")[0]
+        sites = json.dumps(json.loads((pasta / "manifest.json").read_text(encoding="utf-8"))["content_scripts"])
+        for c in CFG["casas"]:
+            self.assertRegex(casas, rf"(?m)^  '?{c}'?: ", "casa nova no grupo: inclua na planilha/")
+            self.assertIn(f"https://*.{valor.site(c).split('//')[1]}/*", sites)
+
     def test_odds_do_grupo_para_a_extensao(self):
         self.addCleanup(setattr, app, "url", app.url)
         app.url = "https://a.trycloudflare.com"
@@ -860,7 +869,8 @@ class MiniApp(unittest.TestCase):
         c = json.loads(self.pedir("/api/extensao", {})[1])["codigo"]
         chave = base64.urlsafe_b64decode(c + "=" * (-len(c) % 4)).decode().split("|")[1]
         codigo, lista = grupo(chave)
-        self.assertEqual((codigo, len(lista)), (200, 1))  # so o que saiu no grupo, no mes, fora a Jogada7
+        self.assertEqual((codigo, len(lista)), (200, 2))  # so o que saiu no grupo, no mes
+        self.assertEqual((lista[1]["evento"], lista[1]["odds"], lista[1]["casas"]), (9, ["j7:btts|yes|"], ["Jogada7"]))
         self.assertEqual({k: v for k, v in lista[0].items() if k != "criada"},
                          {"evento": 18349164, "odds": [5031215398, 7], "jogo": "A x B", "casas": ["BR365"], "odd": 1.5, "pernas": [{"mercado": "Ambas marcam", "escolha": "Sim"}]})
         self.assertEqual([grupo(x)[0] for x in ("x", None)], [401, 401])

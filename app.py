@@ -264,13 +264,13 @@ def saldo_lido(db, quem, d, padrao):
 
 def do_grupo(db):
     """Odds que sairam no grupo nos ultimos 31 dias, para a extensao comparar. So o que o grupo ja viu, nada de ninguem.
-    A Jogada7 fica fora: a extensao de apostas nao le essa casa."""
+    A Jogada7 usa codigos em texto (j7:...) no lugar dos numeros."""
     ini = (datetime.now(timezone.utc) - timedelta(days=31)).isoformat()
     saida = []
-    for r in db.execute(f"SELECT chave, criada, jogo, casas, odd, pernas FROM apostas WHERE {ENTRADA} AND criada>=? AND casas<>'Jogada7' ORDER BY criada", (ini,)):
-        m = re.fullmatch(r"(\d+):(\d+(?:,\d+)*)(?:@.*)?", r["chave"])
+    for r in db.execute(f"SELECT chave, criada, jogo, casas, odd, pernas FROM apostas WHERE {ENTRADA} AND criada>=? ORDER BY criada", (ini,)):
+        m = re.fullmatch(r"(\d+):([^@]+)(?:@.*)?", r["chave"])
         if m:
-            saida.append({"evento": int(m[1]), "odds": [int(x) for x in m[2].split(",")], "criada": r["criada"], "jogo": r["jogo"].replace(" vs. ", " x "),
+            saida.append({"evento": int(m[1]), "odds": [int(x) if x.isdigit() else x for x in m[2].split(",")], "criada": r["criada"], "jogo": r["jogo"].replace(" vs. ", " x "),
                           "casas": r["casas"].split(", "), "odd": r["odd"], "pernas": json.loads(r["pernas"])})
     return saida
 

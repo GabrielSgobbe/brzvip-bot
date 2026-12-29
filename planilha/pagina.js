@@ -5,7 +5,7 @@ const NOMES = {green: 'Green', red: 'Red', pendente: 'Pendente', cashout: 'Casho
 let E = {}, lista = [], falhas = {}, rodando = false;
 
 async function pintar() {
-  E = {apostas: {}, lidas: {}, sites: {}, ...await chrome.storage.local.get(['apostas', 'lidas', 'sites', 'grupo', 'ligacao'])};
+  E = {apostas: {}, lidas: {}, sites: {}, paginas: {}, ...await chrome.storage.local.get(['apostas', 'lidas', 'sites', 'paginas', 'grupo', 'ligacao'])};
   const todas = Object.values(E.apostas), grupo = E.grupo?.lista || null, hoje = diaDe(new Date().toISOString());
   const dias = [...new Set([hoje, ...todas.map(a => diaDe(a.criada))])].sort().reverse(), antes = $('#dia').value;
   $('#dia').replaceChildren(...dias.map(d => new Option(d === hoje ? 'Hoje' : d.split('-').reverse().join('/'), d)), new Option('Todos os dias', 'todos'));
@@ -23,6 +23,7 @@ async function pintar() {
   $('#tabela').hidden = !lista.length;
   $('#tabela tbody').replaceChildren(...lista.map(a => {
     const tr = el('tr'), aposta = el('td', curto(a)), c = conferir(a, grupo), l = lucro(a);
+    if (a.gratis) aposta.append(' (GRÁTIS)');
     aposta.append(el('small', `${[...new Set(a.jogos.map(j => j.jogo))].join(' / ')} · ${hora(instante(a.criada))}`));
     const volta = el('td', a.situacao === 'pendente' ? '' : rs(a.voltou), 'n');
     if (a.situacao === 'pendente') volta.append(el('span', 'até ' + rs(a.possivel), 'fraco'));
@@ -37,27 +38,30 @@ async function pintar() {
   $('#perdidas').replaceChildren(...perdidas.map(g => { const li = el('li'); li.append(el('b', g.odd.toLocaleString('pt-BR', {minimumFractionDigits: 2})), el('span', g.pernas.map(p => `${p.escolha} (${p.mercado})`).join(' + ')), el('span', `${g.jogo} · ${g.casas.join(', ')}`, 'fraco')); return li; }));
 
   $('#casas').replaceChildren(...Object.keys(CASAS).map(c => {
-    const li = el('li'), x = E.lidas[c], a = el('a', 'Abrir minhas apostas'); a.href = historico(c); a.target = '_blank'; a.rel = 'noreferrer';
+    const li = el('li'), x = E.lidas[c], a = el('a', 'Abrir minhas apostas'); a.href = historico(c)[0]; a.target = '_blank'; a.rel = 'noreferrer';
     li.append(el('b', c), el('span', (falhas[c] ? 'Não consegui ler agora. Entre na sua conta e tente de novo. ' : '') + (x ? `Lida em ${hora(x.quando)}${x.completo ? '' : ', mas a lista veio incompleta'}` : falhas[c] ? '' : 'Ainda não lida'), falhas[c] || x && !x.completo ? 'pendente' : 'fraco'), a);
     return li;
   }));
   $('#ligado').textContent = !E.ligacao ? 'Sem o código, as apostas aparecem do mesmo jeito, mas sem a comparação com o grupo.' : E.grupo ? `Ligado. ${E.grupo.lista.length} odds do grupo, recebidas em ${hora(E.grupo.quando)}.` : 'Código salvo. Toque em Atualizar tudo.';
   if (!rodando && !todas.length && !$('#aviso').textContent) $('#aviso').textContent = 'Entre na sua conta em cada casa e toque em Atualizar tudo.';
 }
-const historico = c => (E.sites[c] || CASAS[c].site) + '/sports?bt-path=%2Fbets#/betHistory';
+const historico = c => [...new Set([...CASAS[c].paginas, ...(E.paginas[c] || [])])].map(p => (E.sites[c] || CASAS[c].site) + p);
 
-function esperar(casa, desde) {  // a casa terminou de ser lida?
+function esperar(casa, desde, limite) {  // a casa terminou de ser lida?
   return new Promise(ok => {
     const fim = leu => { chrome.storage.onChanged.removeListener(ver); clearTimeout(t); ok(leu); };
     const ver = m => { const x = m.lidas?.newValue?.[casa]; if (x && x.quando >= desde) fim(true); };
-    const t = setTimeout(() => fim(false), 45000);
+    const t = setTimeout(() => fim(false), limite);
     chrome.storage.onChanged.addListener(ver);
   });
 }
 async function lerCasa(casa) {  // abre as apostas da casa numa aba ao fundo, le e fecha so essa aba
-  let aba, leu = false;
-  try { const e = esperar(casa, Date.now()); aba = await chrome.tabs.create({url: historico(casa), active: false}); leu = await e; } catch {}
-  if (aba) await chrome.tabs.remove(aba.id).catch(() => {});
+  let leu = false;
+  for (const url of historico(casa)) {
+    let aba;
+    try { const e = esperar(casa, Date.now(), casa === 'Jogada7' ? 15000 : 45000); aba = await chrome.tabs.create({url, active: false}); leu = await e || leu; } catch {}
+    if (aba) await chrome.tabs.remove(aba.id).catch(() => {});
+  }
   if (leu) delete falhas[casa]; else falhas[casa] = true;
 }
 async function lerGrupo() {
@@ -102,13 +106,13 @@ $('#endereco').onsubmit = async e => {
   let u = null; const v = $('#novo').value.trim();
   try { u = new URL(/^https?:/.test(v) ? v : 'https://' + v); } catch {}
   const casa = u && casaDe(u.hostname);
-  if (!casa) { $('#aviso').textContent = 'Esse endereço não parece ser de uma das cinco casas.'; return; }
+  if (!casa) { $('#aviso').textContent = 'Esse endereço não parece ser de uma das casas do grupo.'; return; }
   const site = siteDe(u.hostname), alvo = [`https://*.${site}/*`];
-  if (!chrome.runtime.getManifest().content_scripts[0].matches.includes(alvo[0])) {
+  if (!chrome.runtime.getManifest().content_scripts.some(s => s.matches.includes(alvo[0]))) {
     if (!await chrome.permissions.request({origins: alvo})) return;
     const ids = ['gancho-' + site, 'ponte-' + site];
     await chrome.scripting.unregisterContentScripts({ids}).catch(() => {});
-    await chrome.scripting.registerContentScripts([{id: ids[0], matches: alvo, js: ['gancho.js'], world: 'MAIN', runAt: 'document_start'}, {id: ids[1], matches: alvo, js: ['ponte.js'], runAt: 'document_start'}]);
+    await chrome.scripting.registerContentScripts([{id: ids[0], matches: alvo, js: [CASAS[casa].gancho], world: 'MAIN', runAt: 'document_start'}, {id: ids[1], matches: alvo, js: ['ponte.js'], runAt: 'document_start'}]);
   }
   await chrome.storage.local.set({sites: {...E.sites, [casa]: 'https://' + u.hostname}});
   $('#novo').value = ''; $('#aviso').textContent = `Endereço da ${casa} salvo.`;

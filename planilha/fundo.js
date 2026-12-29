@@ -13,10 +13,12 @@ chrome.runtime.onMessage.addListener((m, quem) => {
   const u = new URL(quem.url), casa = casaDe(u.hostname);
   if (!casa) return;
   naVez(async () => {
-    const {apostas = {}, lidas = {}, sites = {}} = await chrome.storage.local.get(['apostas', 'lidas', 'sites']);
-    for (const b of m.apostas) { const a = arrumar(b, casa); if (a) apostas[a.chave] = a; }
+    const {apostas = {}, lidas = {}, sites = {}, paginas = {}} = await chrome.storage.local.get(['apostas', 'lidas', 'sites', 'paginas']);
+    for (const b of m.apostas) { const a = CASAS[casa].arrumar(b, casa); if (a) apostas[a.chave] = a; }
     lidas[casa] = {quando: Date.now(), completo: !!m.completo};
     sites[casa] = u.origin;  // o endereco em que a pessoa esta logada
-    await chrome.storage.local.set({apostas, lidas, sites});
+    // na Jogada7 cada filtro (abertas, resolvidas...) e um endereco: guarda os que a pessoa ja abriu para ler de novo depois
+    if (casa === 'Jogada7' && /^\/(apostas|conta\/historico)/.test(m.pagina)) paginas[casa] = [...new Set([m.pagina, ...(paginas[casa] || [])])].slice(0, 6);
+    await chrome.storage.local.set({apostas, lidas, sites, paginas});
   });
 });
