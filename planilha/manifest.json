@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BRZVIP - Minhas apostas",
-  "version": "1.1",
+  "version": "1.2",
   "description": "Lê o histórico de apostas das casas em que você já está logado, compara com o grupo e monta a planilha do dia. Não vê senha e não aposta.",
   "icons": {"128": "logo.png"},
   "action": {"default_title": "Minhas apostas"},

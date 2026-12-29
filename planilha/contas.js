@@ -102,6 +102,31 @@ function resumo(lista) {
     possivel: soma(a => a.possivel), lucro: l, acerto: green + red ? green / (green + red) : null, roi: fechado ? l / fechado : null};
 }
 
+// ---------- fechamento: dia, semana (segunda a domingo) e mes ----------
+const doDia = d => { const [a, m, n] = d.split('-').map(Number); return new Date(a, m - 1, n); };
+const paraDia = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+function periodoDe(dia, tipo) {  // o codigo do periodo em que o dia cai; em ordem de texto = em ordem de data
+  if (tipo === 'mes') return dia.slice(0, 7);
+  if (tipo !== 'semana') return tipo === 'dia' ? dia : 'tudo';
+  const d = doDia(dia); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return paraDia(d);
+}
+function nomePeriodo(p, tipo) {
+  const c = d => d.toLocaleDateString('pt-BR', {day: '2-digit', month: '2-digit'});
+  if (tipo === 'mes') { const t = doDia(p + '-01').toLocaleDateString('pt-BR', {month: 'long', year: 'numeric'}); return t[0].toUpperCase() + t.slice(1); }
+  if (tipo === 'semana') { const i = doDia(p), f = doDia(p); f.setDate(f.getDate() + 6); return `${c(i)} a ${c(f)}`; }
+  return tipo === 'dia' ? p.split('-').reverse().join('/') : 'Tudo';
+}
+function separar(lista, chave) {  // [[grupo, resumo]]
+  const m = new Map();
+  for (const a of lista) { const k = chave(a); m.set(k, [...(m.get(k) || []), a]); }
+  return [...m].map(([k, l]) => [k, resumo(l)]);
+}
+function linhasFechamento(dias) {  // colunas: dia, apostas, green, red, pendente, apostado, voltou, lucro, ROI
+  const n = v => v.toFixed(2).replace('.', ',');
+  return [['Dia', 'Apostas', 'Green', 'Red', 'Pendente', 'Apostado', 'Voltou', 'Lucro', 'ROI'],
+    ...dias.map(([d, r]) => [d.split('-').reverse().join('/'), r.total, r.green, r.red, r.pendente, n(r.apostado), n(r.voltou), n(r.lucro), r.roi === null ? '' : n(r.roi * 100) + '%'])].map(l => l.join('\t')).join('\n');
+}
+
 // ---------- texto curto, no jeito da planilha: EVAN MOBLEY 10 REBOT/ASSIST ----------
 const CURTO = [[/^pts-reb-ast/, 'PRA'], [/^pts-reb/, 'PONT/REBOT'], [/^pts-ast/, 'PONT/ASSIST'], [/^reb\.?-ast/, 'REBOT/ASSIST'], [/^pontos/, 'PONTOS'], [/^rebotes/, 'REBOT'], [/^assist/, 'ASSIST'], [/3 pontos|cestas? de (3|tres)|triplos/, 'CESTA DE 3']];
 function curto(a) {

@@ -24,6 +24,7 @@
   table { border-collapse: collapse; width: 100%; } th { text-align: left; color: var(--fraco); font-weight: 500; font-size: 13px; }
   th, td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--linha); vertical-align: top; }
   .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tfoot td { font-weight: 600; }
   td small { display: block; color: var(--fraco); }
   .green, .maior { color: var(--verde); } .red, .menor { color: var(--vermelho); } .pendente, .fora { color: var(--amarelo); } .fraco, .nada { color: var(--fraco); }
   #casas { list-style: none; margin: 0; padding: 0; } #casas li, #perdidas li { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 9px 0; border-bottom: 1px solid var(--linha); }
@@ -36,12 +37,20 @@
 <main>
   <header>
     <h1>Minhas apostas</h1>
-    <select id="dia" aria-label="Dia"></select>
+    <select id="tipo" aria-label="Fechar por"><option value="dia">Dia</option><option value="semana">Semana</option><option value="mes">Mês</option><option value="tudo">Tudo</option></select>
+    <select id="periodo" aria-label="Período"></select>
+    <button id="baixar">Baixar planilha</button>
     <button id="copiar">Copiar para a planilha</button>
     <button id="atualizar" class="pri">Atualizar tudo</button>
   </header>
   <section id="numeros" aria-label="Resumo"></section>
   <p id="aviso" role="status"></p>
+  <section id="fechamento" hidden>
+    <h2>Por casa</h2>
+    <div class="rolar"><table id="porCasa"></table></div>
+    <div id="blocoDias"><h2>Por dia</h2><div class="rolar"><table id="porDia"></table></div></div>
+    <h2>Apostas</h2>
+  </section>
   <div class="rolar"><table id="tabela">
     <thead><tr><th>Casa</th><th>Aposta</th><th class="n">Odd</th><th class="n">Valor</th><th>Resultado</th><th class="n">Voltou</th><th class="n">Lucro</th><th>No grupo</th></tr></thead>
     <tbody></tbody>
@@ -55,5 +64,6 @@
   <form id="ligar"><input id="codigo" type="password" autocomplete="off" aria-label="Código da extensão" placeholder="Código da extensão, gerado na banca do app"><button>Ligar</button></form>
 </main>
 <script src="contas.js"></script>
+<script src="excel.js"></script>
 <script src="pagina.js"></script>
 </html>

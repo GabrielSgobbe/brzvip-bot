@@ -1,10 +1,10 @@
 // Roda dentro da pagina da casa. Quando a propria pagina pede "Minhas apostas", repete o mesmo pedido
-// para os ultimos 30 dias (em aberto e resolvidas) e entrega so a lista. Nao clica, nao aposta e nao guarda o acesso.
+// desde o comeco do mes passado (em aberto e resolvidas) e entrega so a lista. Nao clica, nao aposta e nao guarda o acesso.
 (() => {
   const HISTORICO = /^https:\/\/[^/]*\.biahosted\.com\/.*\/WidgetReports\/widget(Expanded)?BetHistory(\?|$)/i;
   // os mesmos grupos que o site usa: em aberto e resolvidas. 14 = cashout parcial
   const GRUPOS = [[0, 10, 3, 17, 20, 14], [1, 8, 21, 2, 4, 18]];
-  const POR_PAGINA = 20, MAX_PAGINAS = 40;
+  const POR_PAGINA = 20, MAX_PAGINAS = 100;
   const buscar = window.fetch.bind(window);
   let lendo = false, ultima = 0;
 
@@ -14,7 +14,7 @@
     try { base = JSON.parse(corpo); } catch { return; }
     if (!base || typeof base !== 'object' || base.eventId) return;
     lendo = true;
-    const de = new Date(); de.setDate(de.getDate() - 30); de.setHours(0, 0, 0, 0);
+    const hoje = new Date(), de = new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1);  // para fechar o mes atual e o anterior
     const ate = new Date(); ate.setHours(23, 59, 59, 999);
     const apostas = [];
     let completo = true;
