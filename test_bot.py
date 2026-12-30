@@ -155,6 +155,35 @@ class Resultados(unittest.TestCase):
                          [("green", False, None), ("green", True, None), ("green", True, None)])
         self.assertEqual(r.titulo_perna({"mercado": ast, "escolha": menos}), ("Caleb Wilson", "-1,5 1º quarto - assistências"))
 
+    def test_nba_duplo_duplo_total_e_tentativas(self):
+        cs = [{"team": {"displayName": n}, "score": s, "homeAway": h} for n, s, h in (("Los Angeles Lakers", "110", "home"), ("New York Knicks", "101", "away"))]
+        jogo = {"header": {"competitions": [{"status": {"type": {"name": "STATUS_FINAL", "completed": True}}, "competitors": cs}]},
+                "boxscore": {"players": [{"statistics": [{"names": ["PTS", "FG", "3PT", "REB", "AST", "STL", "BLK"], "athletes": [
+                    {"athlete": {"displayName": "Karl-Anthony Towns"}, "stats": ["22", "9-17", "2-6", "11", "3", "0", "1"]},
+                    {"athlete": {"displayName": "Landry Shamet"}, "stats": ["22", "9-17", "2-6", "9", "3", "0", "1"]}]}]}]}}
+        p = lambda m, e: r._perna_nba({"mercado": m + " (incluindo Prorrogação)", "escolha": e}, jogo)
+        duplo, tenta = "Para fazer um Duplo Duplo", "Tentativas de Arremessos de {} Pontos Mais de/Menos de"
+        for m, e, certo in ((duplo, "Karl-Anthony Towns (NYK)", "green"), (duplo, "Landry Shamet (NYK)", "red"), ("Total ", "Menos de 240,5", "green"),
+                            ("1 Pontos Totais", "Mais de 105,5", "green"), ("2 Pontos Totais", "Mais de 105,5", "red"),
+                            (tenta.format(3), "Landry Shamet (NYK) mais 5,5", "green"), (tenta.format(2), "Landry Shamet (NYK) mais 11,5", "red")):
+            self.assertEqual(p(m, e), certo, (m, e))
+        self.assertIsNone(p(duplo, "Fulano Silva (NYK)"))
+
+    def test_um_tempo_e_primeiro_gol(self):
+        def p(m, e, casa=(1, 0), fora=(0, 2), nome="STATUS_FULL_TIME", vivo=False):
+            cs = [{"team": {"displayName": n}, "homeAway": h, "score": str(sum(g)), "linescores": [{"displayValue": str(x)} for x in g]}
+                  for n, h, g in (("Aston Villa", "home", casa), ("Liverpool", "away", fora))]
+            return r._perna_futebol({"mercado": m, "escolha": e}, {"header": {"competitions": [{"status": {"type": {"name": nome}}, "competitors": cs}]}}, vivo)
+        for m, e, certo in (("1º tempo - handicap", "2 (+0,5)", "red"), ("1º tempo - handicap", "1 (+0,5)", "green"), ("1º tempo - total de gols", "Mais de 1,5", "red"),
+                            ("2º tempo - total de gols", "Mais de 1,5", "green"), ("1º tempo - resultado exato", "1:0", "green"),
+                            ("1º tempo - ambas equipes marcam", "Sim", "red"), ("Primeiro gol", "1", "green"), ("Primeiro gol", "Liverpool", "red")):
+            self.assertEqual(p(m, e), certo, (m, e))
+        vivo = lambda nome, *a: p("1º tempo - handicap", "1 (+0,5)", *a, nome=nome, vivo=True).certo
+        self.assertEqual([vivo("STATUS_FIRST_HALF", (0,), (0,)), vivo("STATUS_HALFTIME", (0,), (0,))], [False, True])
+        self.assertIsNone(p("2º tempo - total de gols", "Mais de 1,5", (1,), (0,), "STATUS_HALFTIME", True))
+        self.assertIsNone(p("Primeiro gol", "1", (1, 0), (1, 0)))  # os dois no 1º tempo: nao da para saber
+        self.assertEqual([p("Primeiro gol", "Nenhum", (0, 0), (0, 0)), p("Primeiro gol", "1", (0, 0), (0, 0))], ["green", "red"])
+
     def test_quanto_falta(self):
         self.assertEqual([r.faltam(r.bateu(v, r.linha(e))) for v, e in ((19, "mais 24,5"), (24, "mais 24,5"), (25, "mais 24,5"), (5, "mais 5"), (0, "menos 0,5"))], [6, 1, None, 1, None])
         self.assertIsNone(r.faltam(None))
@@ -213,7 +242,7 @@ class Resultados(unittest.TestCase):
                     {"team": {"displayName": nome}, "statistics": [{"name": k, "displayValue": str(v)} for k, v in est.items()]})
         def atleta(nome, i, **st):
             return {"athlete": {"displayName": nome, "id": i}, "starter": True, "stats": [{"name": k, "value": float(v)} for k, v in st.items()]}
-        a, b = time_("Hull City", "home", 0, "306", totalShots=2, foulsCommitted=13, totalTackles=12), time_("Leeds United", "away", 5, "357", totalShots=15, foulsCommitted=4, totalTackles=9)
+        a, b = time_("Hull City", "home", 0, "306", totalShots=2, shotsOnTarget=1, foulsCommitted=13, totalTackles=12), time_("Leeds United", "away", 5, "357", totalShots=15, shotsOnTarget=8, foulsCommitted=4, totalTackles=9)
         jogo = {"header": {"id": "9", "competitions": [{"status": {"type": {"name": "STATUS_FULL_TIME"}}, "competitors": [a[0], b[0]]}]}, "boxscore": {"teams": [a[1], b[1]]},
                 "rosters": [{"team": {"id": "357"}, "roster": [atleta("James Trafford", "1", saves=2), atleta("Ao Tanaka", "2", totalShots=2), atleta("Sandro Tonali", "3", totalShots=1)]}]}
         p = lambda m, e: r._perna_futebol({"mercado": m, "escolha": e}, jogo)
@@ -223,10 +252,12 @@ class Resultados(unittest.TestCase):
                             ("Total de Defesas do Goleiro (James Trafford) (incl. Prorrogação)", "Mais de 1,5", "green"),
                             ("Jogador - Sandro Tolali (LEE) Total de Chutes", "Mais de 0,5", "green"),  # a casa errou uma letra
                             ("Handicap", "Hull (+5)", "anulada"), ("Handicap", "Leeds (-4,5)", "green"), ("Handicap", "Hull (+4,5)", "red"),
+                            ("Hull Total de faltas", "Mais de 10,5", "green"), ("2 Total de faltas", "Mais de 10,5", "red"),
+                            ("Totais chutes a Gol", "Menos de 12,5", "green"), ("1X2 Chutes a Gol", "Leeds", "green"),
+                            ("Total (mais/menos) Chutes a gol Hull", "Mais de 1,5", "red"),
                             ("Empate devolve aposta", "Hull", "red"), ("2 - Total de Gols", "Mais de 4,5", "green")):
             self.assertEqual(p(m, e), certo, (m, e))
         self.assertIsNone(p("Handicap", "Hull (+4,75)"))
-        self.assertIsNone(p("Total (mais/menos) Chutes a gol Hull", "Mais de 1,5"))
         ficha = {"splits": {"categories": [{"stats": [{"name": "totalTackles", "value": 2.0}]}]}}
         desarme = ("Desarmes do jogador (Ao Tanaka (LEE))", "Mais de 1,5")
         with mock.patch.object(r, "_pagina", lambda u: ficha):
@@ -280,7 +311,9 @@ class Resultados(unittest.TestCase):
         self.assertTrue(r.mesmo_nome("Famalicao", "FC Famalicão"))
         for casa, espn in (("Nacional Madeira", "C.D. Nacional"), ("Sheffield Utd", "Sheffield United"), ("QPR", "Queens Park Rangers"),
                            ("Wolves", "Wolverhampton Wanderers"), ("West Brom", "West Bromwich Albion"), ("WestHam", "West Ham United"),
-                           ("Stade Brestois", "Brest"), ("Olympique Lyonnais", "Lyon"), ("Inter Milan", "Internazionale")):
+                           ("Stade Brestois", "Brest"), ("Olympique Lyonnais", "Lyon"), ("Inter Milan", "Internazionale"),
+                           ("LA Lakers", "Los Angeles Lakers"), ("NY Knicks", "New York Knicks"), ("Hearts", "Heart of Midlothian"),
+                           ("AL Ittihad AL Sakandary", "Al-Ittihad Alexandria")):
             self.assertTrue(r.mesmo_nome(casa, espn), casa)
         self.assertFalse(r.mesmo_nome("Inter Milan", "AC Milan"))
         self.assertFalse(r.mesmo_nome("Manchester United", "Manchester City"))
@@ -1004,6 +1037,12 @@ class MiniApp(unittest.TestCase):
         self.assertEqual([(j["jogo"], j["fase"], j["apostas"][0]["n"], j["apostas"][0]["jogos"]) for j in v["jogos"]],
                          [("C x D", "vivo", 1, 2), ("A x B", "antes", 1, 1), ("E x F", "antes", 2, 2)])
         self.assertEqual(v["jogos"][0]["apostas"][0]["pernas"][0]["falta"], 10)
+        self.assertIsNone(v["jogos"][0]["apostas"][0]["previa"])
+        for feito, esperado in ((15, "red"), (30, None)):  # uma perna perdida fecha a multipla; uma certa ainda espera o outro jogo
+            app._jogos.clear()
+            fim = lambda *x: {"fase": "final", "tempo": "", "times": [["C", "9", None], ["D", "8", None]], "pernas": [[r.bateu(feito, r.linha(p["escolha"])) for p in ps] for ps in x[3]]}
+            with mock.patch.object(r, "situacao", fim):
+                self.assertEqual({a["previa"] for j in ver()["jogos"] for a in j["apostas"] if a["id"] == "BR365|2"}, {esperado})
         self.assertEqual(mandar(k, ap(2, pontos(20, "C x D", hours=-9), situacao="green", voltou=20)), (200, 1))  # lida de novo: so atualiza
         self.assertEqual([(a["id"], a["lucro"]) for a in dados()["apostas"] if a["id"] == "BR365|2"], [("BR365|2", 10)])
         with closing(self.banco()) as outro:

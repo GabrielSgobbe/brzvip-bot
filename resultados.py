@@ -21,7 +21,8 @@ GUARDA = 12  # segundos que uma pagina vale: menos que o intervalo entre as conf
 LIGAS = {66: "soccer/all", 67: "basketball/nba"}
 VAZIAS = {"fc", "cf", "sc", "ac", "cd", "ud", "afc", "de", "da", "do", "the", "jr", "ii", "iii"}
 APELIDOS = {"utd": "united", "qpr": "queens park rangers", "wolves": "wolverhampton", "west brom": "west bromwich", "westham": "west ham",
-            "stade brestois": "brest", "olympique lyonnais": "lyon", "inter milan": "internazionale"}  # como a casa escreve -> como a ESPN escreve
+            "stade brestois": "brest", "olympique lyonnais": "lyon", "inter milan": "internazionale",
+            "la lakers": "los angeles lakers", "ny knicks": "new york knicks", "hearts": "heart of midlothian", "al sakandary": "alexandria"}  # como a casa escreve -> como a ESPN escreve
 
 
 _paginas = {}  # endereco -> (hora, conteudo): varias entradas do mesmo jogo fazem uma consulta so
@@ -227,6 +228,7 @@ NBA = [  # (mercado, colunas somadas)
     (r"^pts-reb.*ast", ("PTS", "REB", "AST")), (r"^pts-ast", ("PTS", "AST")), (r"^pts-reb", ("PTS", "REB")),
     (r"^reb\.?-ast", ("REB", "AST")), (r"^pontos \(", ("PTS",)), (r"^rebotes \(", ("REB",)),
     (r"^assist[êe]ncias \(", ("AST",)), (r"^3pt conseguidos", ("3PT",)),
+    (r"^tentativas de arremessos de 2 pontos \(", ("2PA",)), (r"^tentativas de arremessos de 3 pontos \(", ("3PA",)),
     (r"^roubos \(", ("STL",)), (r"^bloqueios \(", ("BLK",)), (r"^bloq\.-roubos", ("BLK", "STL")), (r"^turnovers \(", ("TO",)),
 ]
 
@@ -238,6 +240,14 @@ def colunas_nba(mercado):
 
 def _num(v):
     return int(str(v).split("-")[0])
+
+
+def _coluna(st, c):
+    """O numero da coluna. As tentativas saem do 'feitos-tentados': 2PA e tudo o que foi tentado menos os de 3."""
+    if c in ("2PA", "3PA"):
+        fg, tres = (int(str(st[x]).split("-")[1]) for x in ("FG", "3PT"))
+        return tres if c == "3PA" else fg - tres
+    return _num(st[c])
 
 
 def jogador_nba(escolha):
@@ -274,14 +284,20 @@ def _perna_nba(perna, resumo):
         v = [c for c in resumo["header"]["competitions"][0]["competitors"]
              if mesmo_nome(perna["escolha"], c["team"]["displayName"])]
         return ("green" if v[0].get("winner") else "red") if len(v) == 1 else None
+    if re.match(r"^Total\s+\(incluindo", perna["mercado"]) and linha(perna["escolha"]):
+        return bateu(sum(int(c["score"]) for c in resumo["header"]["competitions"][0]["competitors"]), linha(perna["escolha"]))
     m = re.match(r"^(.+) Pontos Totais \(incluindo", perna["mercado"])
     if m and linha(perna["escolha"]):
+        lado = {"1": "home", "2": "away"}.get(m[1])
         pts = [int(c["score"]) for c in resumo["header"]["competitions"][0]["competitors"]
-               if mesmo_nome(m.group(1), c["team"]["displayName"])]
+               if (c.get("homeAway") == lado if lado else mesmo_nome(m.group(1), c["team"]["displayName"]))]
         return bateu(pts[0], linha(perna["escolha"])) if len(pts) == 1 else None
     quarto = re.match(r"^([1-4])º quarto - (.+)$", perna["mercado"], re.I)
     cols, lin, nome = colunas_nba(quarto[2] if quarto else perna["mercado"]), linha(perna["escolha"]), jogador_nba(perna["escolha"])
-    if not (cols and lin and nome):
+    duplo = re.match(r"^para fazer um duplo duplo\b", perna["mercado"], re.I) and re.fullmatch(r"(.+?) \([A-Z]{2,4}\)", perna["escolha"])
+    if duplo:
+        nome = duplo[1]
+    elif not (cols and lin and nome):
         return None
     achados = []
     for t in resumo.get("boxscore", {}).get("players", []):
@@ -298,7 +314,12 @@ def _perna_nba(perna, resumo):
     if a.get("didNotPlay") or not a.get("stats"):
         return _nao_jogou(foto)
     st = dict(zip(nomes, a["stats"]))
-    feito = _no_quarto(resumo, a, st, cols, int(quarto[1])) if quarto else sum(_num(st[c]) for c in cols)
+    if duplo:
+        dez = sum(_num(st[c]) >= 10 for c in ("PTS", "REB", "AST", "STL", "BLK"))
+        res = _res("green" if dez >= 2 else "red", dez >= 2)
+        res.foto = foto
+        return res
+    feito = _no_quarto(resumo, a, st, cols, int(quarto[1])) if quarto else sum(_coluna(st, c) for c in cols)
     if feito is None:
         return None
     res = bateu(feito, lin)
@@ -334,6 +355,30 @@ def _perna_futebol(perna, resumo, vivo=False):
         x = [v for k, v in tab if mesmo_nome(nome, k)]
         return x[0] if len(x) == 1 else None
 
+    m = re.match(r"^([12])º tempo - (total de gols|handicap|ambas equipes marcam|resultado exato)$", baixo)
+    if m:  # a mesma conta do jogo inteiro, so com os gols daquele tempo
+        n, tempos = int(m[1]) - 1, [[int(x["displayValue"]) for x in c.get("linescores", [])] for c in comp["competitors"]]
+        if any(len(t) not in ((1, 2) if vivo else (2,)) or len(t) <= n or sum(t) != g for t, (_, g) in zip(tempos, times)):
+            return None
+        so = dict(comp, competitors=[dict(c, score=str(t[n])) for c, t in zip(comp["competitors"], tempos)])
+        res = _perna_futebol({"mercado": m[2].replace("resultado exato", "resultado correto"), "escolha": esc}, {"header": {"competitions": [so]}}, vivo)
+        if res is not None:
+            res = res if isinstance(res, Res) else Res(res)
+            res.certo, res.gol = res.certo or (n == 0 and meio), True
+        return res
+    if baixo == "primeiro gol":
+        fizeram = [k for k, (_, g) in enumerate(times) if g]
+        if len(fizeram) == 2:  # os dois marcaram: so da para saber quando um deles passou o 1º tempo sem gol
+            antes = [k for k, c in enumerate(comp["competitors"]) if c.get("linescores") and int(c["linescores"][0]["displayValue"])]
+            if len(antes) != 1:
+                return None
+            fizeram = antes
+        if not fizeram:
+            return _res("green" if esc.lower().startswith("nenhum") else "red", False)
+        if esc.lower().startswith("nenhum"):
+            return _res("red", True, True)
+        meu = do_time([(n, k + 1) for k, (n, _) in enumerate(times)], esc)
+        return None if meu is None else _res("green" if meu - 1 == fizeram[0] else "red", True, True)
     if baixo == "vencedor do encontro":
         if esc.lower() == "empate":
             return "green" if times[0][1] == times[1][1] else "red"
@@ -411,20 +456,27 @@ def _perna_futebol(perna, resumo, vivo=False):
     if baixo == "total de faltas" and lin:
         t = estat("foulsCommitted")
         return bateu(sum(t.values()), lin) if t else None
-    if baixo in ("totais chutes", "total de chutes") and lin:
-        t = estat("totalShots")
+    m = re.match(r"^(?!\dº)(.+?) total de faltas$", baixo)
+    if m and lin:
+        v = do_time(list((estat("foulsCommitted") or {}).items()), m[1])
+        return None if v is None else bateu(v, lin)
+    chutes = lambda a_gol: estat("shotsOnTarget" if a_gol else "totalShots")
+    m = re.match(r"^(?:totais|total de) chutes( a gol)?$", baixo)
+    if m and lin:
+        t = chutes(m[1])
         return bateu(sum(t.values()), lin) if t else None
-    if baixo == "1x2 totais chutes":
-        t = estat("totalShots")
+    m = re.match(r"^1x2 (?:totais |total de )?chutes( a gol)?$", baixo)
+    if m:
+        t = chutes(m[1])
         if not t:
             return None
         if esc.lower() in ("empate", "x"):
             return "green" if len(set(t.values())) == 1 else "red"
         v = do_time(list(t.items()), esc)
         return None if v is None else "green" if v * 2 > sum(t.values()) else "red"
-    m = re.match(r"^total \(mais/menos\) chutes (?!a gol)(.+)$", baixo)
+    m = re.match(r"^total \(mais/menos\) chutes( a gol)? (.+)$", baixo)
     if m and lin:
-        v = do_time(list((estat("totalShots") or {}).items()), m[1])
+        v = do_time(list((chutes(m[1]) or {}).items()), m[2])
         return None if v is None else bateu(v, lin)
 
     # mercados de jogador
@@ -604,7 +656,7 @@ def _valores(p):
             for e in cat.get("events", []):
                 if e.get("stats") and e["eventId"] in datas:
                     st = dict(zip(rot, e["stats"]))
-                    jogos[datas[e["eventId"]]["gameDate"]] = sum(_num(st[c]) for c in cols)
+                    jogos[datas[e["eventId"]]["gameDate"]] = sum(_coluna(st, c) for c in cols)
     return [jogos[d] for d in sorted(jogos, reverse=True)[:20]], lin
 
 

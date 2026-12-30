@@ -464,6 +464,15 @@ def ao_vivo(db, quem, cfg):
         for a in c["apostas"]:
             ps = json.loads(a["pernas"])
             a["pernas"] = [_perna(p, f, c["fase"] == "final") for p, f in zip(ps, feitas.get(a["pernas"]) or [None] * len(ps))]
+    feitas = {}  # aposta da casa -> como ficou cada perna, em todos os jogos dela
+    for c in jogos.values():
+        for a in c["apostas"]:
+            if a["tipo"] == "casa" and a["status"] == "pendente":
+                feitas.setdefault(a["id"], []).extend(p["estado"] for p in a["pernas"])
+    for c in jogos.values():
+        for a in c["apostas"]:  # o resultado do jogo sai antes de a casa pagar: mostra logo. O lucro continua sendo o da casa
+            es = feitas.get(a["id"]) if a["tipo"] == "casa" else None
+            a["previa"] = None if not es else "red" if "red" in es else "green" if all(e == "green" for e in es) else "anulada" if es == ["anulada"] else None
     ordem = {"vivo": 0, "sem": 1, "antes": 2, "final": 3}
     return {"jogos": sorted(jogos.values(), key=lambda j: (ordem[j["fase"]], j["inicio"] or "")), "lidas": _ultima_leitura(db, quem)}
 

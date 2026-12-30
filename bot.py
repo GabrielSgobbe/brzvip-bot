@@ -597,20 +597,29 @@ _quase = {}  # aposta -> (green/red por gol, quando foi visto): so vale se conti
 VAR = 110  # segundos
 
 
+def apurar_juntas(apostas):
+    """{id: resultado}. Consulta varios jogos ao mesmo tempo: um de cada vez atrasava o green. O que falhar tenta de novo na proxima volta."""
+    def uma(a):
+        try:
+            return resultados.apurar(a)
+        except Exception as e:
+            log.warning("resultado falhou %s: %r", a["id"], e)
+            return "aguardar"
+    with ThreadPoolExecutor(6) as juntas:
+        return dict(zip([a["id"] for a in apostas], juntas.map(uma, apostas)))
+
+
 def conferir(db, tg, tudo=True):
     """Entradas avisadas: desde o comeco do jogo, para o green ou red sair na hora em que se decide. As outras sao so estatistica.
     Com tudo=False a estatistica e as ja perguntadas ficam para depois. Devolve quantos cartoes estao com o jogo rolando.
     A que ja foi perguntada ao dono continua sendo tentada por 3 dias: a fonte as vezes mostra o resultado mais tarde."""
     antes = lambda **t: (agora() - timedelta(**t)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    for r in db.execute(f"""SELECT *, id IN (SELECT aposta FROM salvas) salva, {app.ENTRADA} enviada FROM apostas WHERE status='pendente' AND (perguntada=0 OR inicio>?)
+    rs = db.execute(f"""SELECT *, id IN (SELECT aposta FROM salvas) salva, {app.ENTRADA} enviada FROM apostas WHERE status='pendente' AND (perguntada=0 OR inicio>?)
                             AND inicio<CASE WHEN {app.ENTRADA} OR id IN (SELECT aposta FROM salvas) THEN ? ELSE ? END""",
-                        (antes(days=3) if tudo else "9", antes(minutes=1), antes(hours=2, minutes=30) if tudo else "")).fetchall():
-        a = dict(r, pernas=json.loads(r["pernas"]))
-        try:
-            res = resultados.apurar(a)
-        except Exception as e:
-            log.warning("resultado falhou %s: %r", r["id"], e)
-            res = "aguardar"
+                        (antes(days=3) if tudo else "9", antes(minutes=1), antes(hours=2, minutes=30) if tudo else "")).fetchall()
+    saiu = apurar_juntas([dict(r, pernas=json.loads(r["pernas"])) for r in rs])
+    for r in rs:
+        a, res = dict(r, pernas=json.loads(r["pernas"])), saiu[r["id"]]
         espera = agora() - quando(r["inicio"])
         cedo = getattr(res, "certo", False)
         if cedo and res.gol:
@@ -1007,7 +1016,7 @@ def ao_vivo(tg):
             db.rollback()
             log.warning("erro nos resultados: %r", e)
         # com muitos jogos juntos vai mais devagar: o Telegram limita a 20 mensagens por minuto em grupo
-        time.sleep(max(5, max(25, 5 * jogos) - (time.time() - comeco)))
+        time.sleep(max(5, max(15, 5 * jogos) - (time.time() - comeco)))
 
 
 def trabalhar(tg):

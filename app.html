@@ -305,7 +305,7 @@ function pernaViva(p, fase) {
 function jogoVivo(j) {
   const fase = j.fase === 'vivo' ? `<small class="vivo">● ${esc(j.tempo || 'Ao vivo')}</small>` : `<small>${{antes: j.inicio && hora(j.inicio), final: 'Encerrado', sem: 'Sem placar'}[j.fase]}</small>`;
   return `<section class="card jogo"><h2><span>${j.times ? '' : esc(j.jogo)}</span>${fase}</h2>${j.times ? `<div class="placar">${j.times.map(t => `<span>${esc(t[0])}</span><span>${esc(t[1] ?? '–')}</span>`).join('')}</div>` : ''}${j.apostas.map(a =>
-    `<button class="apv" data-editar="${a.tipo}:${esc(a.id)}"><span class="topo"><span>${a.jogos > 1 ? `Múltipla, jogo ${a.n} de ${a.jogos} · ` : ''}${rs(a.stake)} @ ${n2(a.odd)} · ${esc(a.casas)}</span>${a.status === 'pendente' ? `<span>${j.fase === 'final' && a.jogos < 2 ? 'Conferindo' : 'Paga ' + rs(a.stake * a.odd)}</span>` : `<b class="${cor(lucro(a))}">${a.cashout ? '💵 Cashout' : `${MARCA[a.status] || ''} ${NOMES[a.status] || 'Sem resultado'}`}${lucro(a) ? ' ' + sinal(lucro(a)) : ''}</b>`}</span>${a.pernas.map(p => pernaViva(p, j.fase)).join('')}</button>`).join('')}</section>`;
+    `<button class="apv" data-editar="${a.tipo}:${esc(a.id)}"><span class="topo"><span>${a.jogos > 1 ? `Múltipla, jogo ${a.n} de ${a.jogos} · ` : ''}${rs(a.stake)} @ ${n2(a.odd)} · ${esc(a.casas)}</span>${a.status === 'pendente' && a.previa ? `<b>${MARCA[a.previa] || ''} ${NOMES[a.previa] || ''} · falta a casa fechar</b>` : a.status === 'pendente' ? `<span>${j.fase === 'final' && a.jogos < 2 ? 'Conferindo' : 'Paga ' + rs(a.stake * a.odd)}</span>` : `<b class="${cor(lucro(a))}">${a.cashout ? '💵 Cashout' : `${MARCA[a.status] || ''} ${NOMES[a.status] || 'Sem resultado'}`}${lucro(a) ? ' ' + sinal(lucro(a)) : ''}</b>`}</span>${a.pernas.map(p => pernaViva(p, j.fase)).join('')}</button>`).join('')}</section>`;
 }
 async function verVivo() {  // uma volta por vez, so com a tela aberta
   clearTimeout(verVivo.t); if (tela !== 'vivo' || document.hidden) return;
@@ -316,7 +316,7 @@ async function verVivo() {  // uma volta por vez, so com a tela aberta
 const TELAS = {
   vivo() {
     if (!V) return botaoTela() + '<p class="vazio">Buscando seus jogos…</p>';
-    const l = V.jogos || [], ab = [...new Map(l.flatMap(j => j.apostas).filter(a => a.status === 'pendente').map(a => [a.tipo + a.id, a])).values()], grupo = (t, f) => { const g = l.filter(j => f.includes(j.fase)); return g.length ? `<h2 style="margin:18px 2px 10px">${t} <small>${g.length}</small></h2>` + g.map(jogoVivo).join('') : ''; };
+    const l = V.jogos || [], ab = [...new Map(l.flatMap(j => j.apostas).filter(a => a.status === 'pendente' && !a.previa).map(a => [a.tipo + a.id, a])).values()], grupo = (t, f) => { const g = l.filter(j => f.includes(j.fase)); return g.length ? `<h2 style="margin:18px 2px 10px">${t} <small>${g.length}</small></h2>` + g.map(jogoVivo).join('') : ''; };
     return botaoTela() + `<p class="rot" style="margin:0 2px 12px" role="status">${V.erro ? '⚠️ ' + esc(V.erro) : 'Atualiza sozinho a cada 15 segundos · ' + V.hora.toLocaleTimeString('pt-BR') + (V.lidas ? '<br>Casas lidas ' + haQuanto(V.lidas) : '')}</p>` +
       (ab.length ? `<div class="dupla">${bloco('Em aberto', rs(ab.reduce((t, a) => t + a.stake, 0)))}${bloco('Se todas baterem', rs(ab.reduce((t, a) => t + a.stake * a.odd, 0)), 'bom')}</div>` : '') +
       (l.length || V.erro ? grupo('Jogos agora', ['vivo', 'sem']) + grupo('Ainda vão começar', ['antes']) + grupo('Terminaram', ['final'])
