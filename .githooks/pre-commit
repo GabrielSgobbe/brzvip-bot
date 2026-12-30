@@ -3,7 +3,7 @@
 # Ligar em cada copia do projeto: git config core.hooksPath .githooks
 
 ruins=$(git diff --cached --name-only --diff-filter=d |
-  grep -iE '(^|/)(token[^/]*\.txt|servidor\.txt|\.env[^/]*|id_rsa[^/]*|id_ed25519[^/]*|oddnamira[^/]*)$|\.(db|db-[a-z]+|sqlite[^/]*|log|log\.[0-9]+|pem|key|ppk)$|(^|/)cloudflared/')
+  grep -iE '(^|/)(token[^/]*\.txt|ligacao[^/]*\.json|servidor\.txt|\.env[^/]*|id_rsa[^/]*|id_ed25519[^/]*|oddnamira[^/]*)$|\.(db|db-[a-z]+|sqlite[^/]*|log|log\.[0-9]+|pem|key|ppk)$|(^|/)cloudflared/')
 if [ -n "$ruins" ]; then
   echo "COMMIT BARRADO. Estes arquivos nao podem ir para o GitHub:"
   echo "$ruins"

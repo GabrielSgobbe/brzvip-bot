@@ -10,6 +10,8 @@ servidor.txt
 id_rsa*
 id_ed25519*
 oddnamira*
+# ligacao da extensao com o app
+ligacao*.json
 # banco: clientes, telefones, bancas e apostas
 *.db
 *.db-*

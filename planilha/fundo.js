@@ -26,6 +26,15 @@ async function mandar(so) {
   await chrome.storage.local.set({envio: {quando: Date.now(), erro}});
 }
 
+// ligacao.json: arquivo so deste computador, usado uma vez para ligar ao app sem colar o codigo. Depois de lido, apague.
+chrome.storage.local.get('ligacao').then(async ({ligacao}) => {
+  if (ligacao) return;
+  const {endereco, chave} = await (await fetch(chrome.runtime.getURL('ligacao.json'))).json();
+  if (!/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(endereco) || !/^[\w-]{40,}$/.test(chave)) return;
+  await chrome.storage.local.set({ligacao: {endereco, chave}});
+  await mandar();
+}).catch(() => {});  // o normal e o arquivo nao existir
+
 // ---------- ler sozinho ----------
 async function lerSozinho(so) {
   await navigator.locks.request('leitura', {ifAvailable: true}, async livre => {
