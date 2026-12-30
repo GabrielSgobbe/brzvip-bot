@@ -264,7 +264,7 @@ def jogo(c):
         d.ellipse((M, 71, M + 26, 97), TINTA["red"])
         x += 46
     escrever((x, 84), "EM ANDAMENTO" if vivo else "RESULTADO FINAL", OSSO, 54, "lm")
-    escrever((W - M, 84), " · ".join(x for x in (c["tempo"], c["data"]) if x), APAGADO, 46, "rm", 560, "Medium")
+    escrever((W - M, 84), " · ".join(x for x in (c["tempo"], c.get("relogio") or c["data"]) if x), APAGADO, 46, "rm", 560, "Medium")
 
     gols = [t[1] for t in c["times"]]
     tem_placar = None not in gols
@@ -313,12 +313,18 @@ def jogo(c):
         else:
             p, wn = l["pernas"][0], 0
             if p["feito"] is not None:
+                falta = p.get("falta")
+                pe = (f"falta{'m' * (falta > 1)} {falta} · " if falta else "") + f"linha {_num(p['linha'])}"
                 wn = escrever((dir_, y + 74), _num(p["feito"]), OSSO, 104, "rm")
-                wn = max(wn, escrever((dir_, y + 140), f"linha {_num(p['linha'])}", APAGADO, 40, "rm", peso="Medium")) + 40
+                wn = max(wn, escrever((dir_, y + 140), pe, APAGADO, 40, "rm", peso="Medium")) + 40
             elif p["nota"]:
                 wn = escrever((dir_, y + alt / 2), p["nota"], APAGADO, 46, "rm", peso="SemiBold") + 40
             escrever((xt, y + 68), l["titulo"], OSSO, 70, "lm", dir_ - wn - xt)
             escrever((xt, y + 128), l["sub"], APAGADO, 42, "lm", dir_ - wn - xt, "Medium")
+            if p.get("falta"):  # quanto do caminho ja foi
+                d.rectangle((xt, y + 164, dir_, y + 171), FIO)
+                if p["feito"]:
+                    d.rectangle((xt, y + 164, xt + (dir_ - xt) * p["feito"] / (p["feito"] + p["falta"]), y + 171), OSSO)
         y += alt
     d.line([(M, y), (dir_, y)], FIO, 3)
     escrever((M, y + 56), c["nome"], OSSO, 40, "lm")

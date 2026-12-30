@@ -130,6 +130,34 @@ class Resultados(unittest.TestCase):
         lesao = r._perna_nba({"mercado": "Pontos (incluindo Prorrogação)", "escolha": "LeBron James (PHI) mais 14,5"}, jogo)
         self.assertEqual((lesao, lesao.nota), ("anulada", "não jogou"))
 
+    def test_nba_por_quarto_tempo_e_tocos(self):
+        def lance(q, texto, *quem, pontos=0):
+            return {"period": {"number": q}, "text": texto, "scoringPlay": bool(pontos), "scoreValue": pontos, "participants": [{"athlete": {"id": i}} for i in quem]}
+        def jogo(periodo, nome="STATUS_IN_PROGRESS", ast="2"):
+            cs = [{"team": {"displayName": n}, "score": "0", "linescores": [{"displayValue": x} for x in g]} for n, g in (("Oklahoma City Thunder", ("30", "28", "10")), ("Milwaukee Bucks", ("31", "20", "40")))]
+            return {"header": {"competitions": [{"status": {"period": periodo, "type": {"name": nome, "completed": False}}, "competitors": cs}]},
+                    "plays": [lance(1, "X makes layup (Caleb Wilson assists)", "9", "1", pontos=2), lance(1, "Caleb Wilson defensive rebound", "1"),
+                              lance(2, "X makes layup (Caleb Wilson assists)", "9", "1", pontos=2)],
+                    "boxscore": {"players": [{"statistics": [{"names": ["PTS", "REB", "AST", "BLK"], "athletes": [
+                        {"athlete": {"displayName": "Caleb Wilson", "id": "1"}, "starter": True, "stats": ["0", "1", ast, "0"]}]}]}]}}
+        def p(m, e, j):
+            x = r._perna_nba({"mercado": m, "escolha": e}, j)
+            return x and (str(x), x.certo, x.feito)
+        ast, menos = "1º Quarto - Assistências Mais de/Menos de", "Caleb Wilson (CHI) menos 1,5"
+        self.assertEqual(p(ast, menos, jogo(1)), ("green", False, 1))  # o quarto ainda nao acabou
+        self.assertEqual([p(ast, menos, j)[1] for j in (jogo(1, "STATUS_END_PERIOD"), jogo(2))], [True, True])
+        self.assertEqual(p(ast, "Caleb Wilson (CHI) mais 0,5", jogo(1)), ("green", True, 1))
+        self.assertIsNone(p(ast, menos, jogo(2, ast="3")))  # os lances nao fecham com o total
+        self.assertEqual(p("1º Quarto - Rebotes Mais de/Menos de", "Caleb Wilson (CHI) mais 1,5", jogo(2)), ("red", True, 1))
+        self.assertEqual(p("Bloqueios Mais de/Menos de (incluindo Prorrogação)", "Caleb Wilson (CHI) menos 0,5", jogo(4)), ("green", False, 0))
+        self.assertEqual([p("1º tempo - 1x2", "Oklahoma City Thunder", j) for j in (jogo(2), jogo(2, "STATUS_HALFTIME"), jogo(3))],
+                         [("green", False, None), ("green", True, None), ("green", True, None)])
+        self.assertEqual(r.titulo_perna({"mercado": ast, "escolha": menos}), ("Caleb Wilson", "-1,5 1º quarto - assistências"))
+
+    def test_quanto_falta(self):
+        self.assertEqual([bot.faltam(r.bateu(v, r.linha(e))) for v, e in ((19, "mais 24,5"), (24, "mais 24,5"), (25, "mais 24,5"), (5, "mais 5"), (0, "menos 0,5"))], [6, 1, None, 1, None])
+        self.assertIsNone(bot.faltam(None))
+
     def test_gols_por_tempo(self):
         def p(m, e, casa=(1, 0), fora=(0, 2), nome="STATUS_FULL_TIME"):
             cs = [{"team": {"displayName": n}, "score": str(sum(g)), "linescores": [{"displayValue": str(x)} for x in g]} for n, g in (("FC Porto", casa), ("C.D. Nacional", fora))]

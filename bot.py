@@ -387,6 +387,8 @@ def atualizar(db, tg, grupos, vivo):
     """Mantem as mensagens ja enviadas iguais ao que a casa mostra agora. O placar usa a odd do primeiro aviso."""
     for r in db.execute("SELECT * FROM apostas WHERE msg IS NOT NULL AND status='pendente' "
                         "AND (encerrada IS NULL OR inicio>?)", (agora().strftime("%Y-%m-%dT%H:%M:%SZ"),)).fetchall():
+        if db.execute("SELECT status FROM apostas WHERE id=?", (r["id"],)).fetchone()[0] != "pendente":
+            continue  # o resultado saiu agora mesmo, na outra thread: o alerta ja mostra green ou red
         g, hora = grupos.get(r["chave"]), f"{datetime.now():%H:%M}"
         if not g:
             if r["encerrada"]:
@@ -446,6 +448,13 @@ def linhas_resultado(r):
             f"💵 {html.escape(r['casas'])} · odd {br(r['odd'])}{ganho}")
 
 
+def faltam(f):
+    """Quanto falta para a aposta de 'mais' bater. None quando nao se aplica ou ja bateu."""
+    if getattr(f, "lado", None) != "mais" or f.feito is None or f.feito > f.linha:
+        return None
+    return int(f.linha) + 1 - f.feito
+
+
 def dados_do_cartao(rs, sit):
     """O que o cartao do jogo mostra. Tambem serve para saber se algo mudou desde a ultima edicao."""
     times = sit["times"] if sit else [[n, None, None] for n in re.split(r"\s+vs\.?\s+", rs[0]["jogo"])][:2]
@@ -464,9 +473,9 @@ def dados_do_cartao(rs, sit):
                        "foto": next((f.foto for f in feitas if getattr(f, "foto", None)), None),
                        "escudo": citados[0][2] if len(citados) == 1 else None,
                        "pernas": [{"texto": f"{n[0]} · {n[1]}", "res": f if r["status"] != "pendente" or getattr(f, "certo", False) else None, "feito": getattr(f, "feito", None),
-                                   "linha": getattr(f, "linha", None), "nota": getattr(f, "nota", None) if r["status"] != "pendente" else None}
+                                   "linha": getattr(f, "linha", None), "falta": faltam(f) if r["status"] == "pendente" and sit and sit["fase"] == "vivo" else None, "nota": getattr(f, "nota", None) if r["status"] != "pendente" else None}
                                   for n, f in zip(nomes, feitas)]})
-    return {"fase": sit["fase"] if sit else "final", "tempo": sit["tempo"] if sit else "", "times": times, "linhas": linhas,
+    return {"fase": sit["fase"] if sit else "final", "tempo": sit["tempo"] if sit else "", "relogio": sit.get("relogio") if sit else None, "times": times, "linhas": linhas,
             "nome": CFG["nome"], "data": f"{quando(rs[0]['inicio']).astimezone():%d/%m}"}
 
 
@@ -504,7 +513,7 @@ def mostrar_jogo(db, tg, k, rs, c, velhos=()):
     """Um cartao por jogo, na aba Resultados. Durante o jogo ele e editado em silencio; no fim sai um novo, que toca o aviso, no lugar do antigo.
     'velhos' sao os cartoes que sairam nas abas de alerta, antes de existir a Resultados: mudam de aba em silencio."""
     antes = json.loads(ler(db, k) or "null")
-    visto = json.dumps([c, len(rs)], ensure_ascii=False)
+    visto = json.dumps([dict(c, relogio=None), len(rs)], ensure_ascii=False)  # so o relogio ter andado nao vale uma edicao
     if antes and antes["visto"] == visto:
         return
     texto, foto = legenda(rs, c), None
@@ -528,7 +537,9 @@ def acompanhar(db, tg):
     """Na aba Resultados, o cartao do jogo, do 'em andamento' ate o green, red ou devolvida. O alerta so e editado com a situacao, sem mensagem nova.
     So as Odds de valor (Golden Boost) tem cartao; as outras turbinadas, que incluem toda a Jogada7, mostram o resultado no proprio alerta.
     Cartao de antes dessa regra (sem 'so_valor') que tenha turbinada e refeito sem ela, ou apagado se so tinha turbinada.
-    'avisada' guarda a ultima situacao escrita no alerta; o que falhar no Telegram sai na proxima volta."""
+    'avisada' guarda a ultima situacao escrita no alerta; o que falhar no Telegram sai na proxima volta.
+    Devolve quantos cartoes estao com o jogo rolando."""
+    ao_vivo = 0
     iso = lambda h: (agora() - timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ")
     jogos, antigas = {}, ("cartao:valor:", "cartao:arriscada:")
     for r in db.execute(f"""SELECT * FROM apostas WHERE {app.ENTRADA} AND ((status='pendente' AND inicio<=? AND inicio>?)
@@ -557,6 +568,7 @@ def acompanhar(db, tg):
         do_cartao = [rs[i] for i in ouro]
         try:
             if any(r["status"] != "pendente" for r in do_cartao) or (ouro and sit and sit["fase"] == "vivo"):
+                ao_vivo += bool(sit and sit["fase"] == "vivo")
                 so_ouro = sit and dict(sit, pernas=[sit["pernas"][i] for i in ouro])
                 mostrar_jogo(db, tg, chave, do_cartao, dados_do_cartao(do_cartao, so_ouro), velhos)
         except Exception as e:  # um jogo com problema nao segura os outros
@@ -568,6 +580,7 @@ def acompanhar(db, tg):
                     editar(db, tg, r, com_resultado(r), [linha_minhas(r["id"])[1:]] if CFG["minhas_apostas"] else [])
                 db.execute("UPDATE apostas SET avisada=? WHERE id=?", (r["status"], r["id"]))
                 db.commit()
+    return ao_vivo
 
 
 def dono(db, tg):
@@ -591,13 +604,14 @@ _quase = {}  # aposta -> (green/red por gol, quando foi visto): so vale se conti
 VAR = 110  # segundos
 
 
-def conferir(db, tg):
+def conferir(db, tg, tudo=True):
     """Entradas avisadas: desde o comeco do jogo, para o green ou red sair na hora em que se decide. As outras sao so estatistica.
+    Com tudo=False a estatistica e as ja perguntadas ficam para depois. Devolve quantos cartoes estao com o jogo rolando.
     A que ja foi perguntada ao dono continua sendo tentada por 3 dias: a fonte as vezes mostra o resultado mais tarde."""
     antes = lambda **t: (agora() - timedelta(**t)).strftime("%Y-%m-%dT%H:%M:%SZ")
     for r in db.execute(f"""SELECT *, id IN (SELECT aposta FROM salvas) salva, {app.ENTRADA} enviada FROM apostas WHERE status='pendente' AND (perguntada=0 OR inicio>?)
                             AND inicio<CASE WHEN {app.ENTRADA} OR id IN (SELECT aposta FROM salvas) THEN ? ELSE ? END""",
-                        (antes(days=3), antes(minutes=1), antes(hours=2, minutes=30))).fetchall():
+                        (antes(days=3) if tudo else "9", antes(minutes=1), antes(hours=2, minutes=30) if tudo else "")).fetchall():
         a = dict(r, pernas=json.loads(r["pernas"]))
         try:
             res = resultados.apurar(a)
@@ -629,7 +643,7 @@ def conferir(db, tg):
             db.execute("UPDATE apostas SET perguntada=1 WHERE id=?", (r["id"],))
             db.commit()
     revisar(db)
-    acompanhar(db, tg)
+    return acompanhar(db, tg)
 
 
 def revisar(db):
@@ -982,8 +996,29 @@ def atender(db, tg, u, membro=lambda quem: False):
         mandar_tabela(db, tg, "tabela", "dia", "lista")
 
 
+def ao_vivo(tg):
+    """Resultados, separados dos avisos: o cartao acompanha o jogo mesmo quando a leitura das casas demora."""
+    db = abrir_banco(PASTA / "bot.db")
+    db.execute("PRAGMA busy_timeout=120000")  # a outra thread segura o banco enquanto manda um aviso
+    while not ler(db, "chat"):
+        time.sleep(5)
+    estatistica = 0
+    while True:
+        comeco, jogos = time.time(), 0
+        try:
+            tudo = comeco >= estatistica
+            if tudo:
+                estatistica = comeco + 600
+            jogos = conferir(db, tg, tudo)
+        except Exception as e:
+            db.rollback()
+            log.warning("erro nos resultados: %r", e)
+        # com muitos jogos juntos vai mais devagar: o Telegram limita a 20 mensagens por minuto em grupo
+        time.sleep(max(5, max(25, 5 * jogos) - (time.time() - comeco)))
+
+
 def trabalhar(tg):
-    """Avisos, atualizacoes, resultados e placar. Fica separado para os botoes responderem na hora."""
+    """Avisos, atualizacoes e placar. Fica separado para os botoes responderem na hora."""
     db = abrir_banco(PASTA / "bot.db")
     fila, vivo, proxima = queue.SimpleQueue(), {}, 0
     while not ler(db, "chat"):
@@ -1002,7 +1037,6 @@ def trabalhar(tg):
             atualizar(db, tg, grupos, vivo)
             if time.time() >= proxima:
                 proxima = time.time() + 60
-                conferir(db, tg)
                 corrigir_tabelas(db, tg)
             hoje = f"{datetime.now():%Y-%m-%d}"
             if datetime.now().hour >= CFG["hora_placar"] and ler(db, "placar") != hoje:
@@ -1045,6 +1079,7 @@ def principal():
     except Exception as e:
         log.warning("nao arrumei as abas: %s", e)
     threading.Thread(target=trabalhar, args=(tg,), daemon=True).start()
+    threading.Thread(target=ao_vivo, args=(tg,), daemon=True).start()
     while True:
         try:
             pos = int(ler(db, "pos") or 0)

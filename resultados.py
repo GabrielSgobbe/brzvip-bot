@@ -17,7 +17,7 @@ SITE = "https://site.web.api.espn.com/apis/site/v2/sports"  # o site.api recusa 
 NUCLEO = "https://sports.core.api.espn.com/v2/sports/soccer/leagues/all"  # numeros que a pagina do jogo nao traz (desarmes)
 LIVESCORE = "https://prod-public-api.livescore.com/v1/api/app"
 log = logging.getLogger(__name__)
-GUARDA = 30  # segundos que uma pagina vale: menos que o intervalo entre as conferencias do bot
+GUARDA = 12  # segundos que uma pagina vale: menos que o intervalo entre as conferencias do bot
 LIGAS = {66: "soccer/all", 67: "basketball/nba"}
 VAZIAS = {"fc", "cf", "sc", "ac", "cd", "ud", "afc", "de", "da", "do", "the", "jr", "ii", "iii"}
 APELIDOS = {"utd": "united", "qpr": "queens park rangers", "wolves": "wolverhampton", "west brom": "west bromwich", "westham": "west ham",
@@ -186,7 +186,7 @@ def linha(escolha):
 
 class Res(str):
     """'green' | 'red' | 'anulada', com o que o cartao do jogo mostra: numero feito, linha, foto do jogador e observacao."""
-    feito = linha = foto = nota = None
+    feito = linha = foto = nota = lado = None
     certo = False  # com o jogo rolando: ja nao pode mudar (o numero passou da linha, ou o tempo da aposta acabou)
     gol = False    # depende de gol, que o VAR pode anular
 
@@ -200,7 +200,7 @@ def _res(status, certo, gol=False):
 def bateu(valor, lin, gol=False):
     lado, n = lin
     res = Res("anulada" if valor == n else "green" if (valor > n) == (lado == "mais") else "red")
-    res.feito, res.linha, res.certo, res.gol = valor, n, valor > n, gol  # os numeros so sobem
+    res.feito, res.linha, res.lado, res.certo, res.gol = valor, n, lado, valor > n, gol  # os numeros so sobem
     return res
 
 
@@ -219,7 +219,8 @@ NBA = [  # (mercado, colunas somadas)
 
 
 def colunas_nba(mercado):
-    return next((c for r, c in NBA if re.match(r, mercado.lower())), None)
+    merc = mercado.lower().replace(" mais de/menos de", "")
+    return next((c for r, c in NBA if re.match(r, merc if "(" in merc else merc + " (")), None)
 
 
 def _num(v):
@@ -231,7 +232,31 @@ def jogador_nba(escolha):
     return m.group(1) if m else None
 
 
+def _no_quarto(resumo, a, st, cols, quarto):
+    """O que o jogador fez so naquele quarto, contado lance a lance. None quando os lances nao fecham com os numeros do jogo dele."""
+    ident, lances = a["athlete"]["id"], resumo.get("plays", [])
+    quem = lambda p, i: len(p.get("participants", [])) > i and p["participants"][i]["athlete"]["id"] == ident
+    conta = {"PTS": lambda p: p["scoreValue"] if p["scoringPlay"] and quem(p, 0) else 0,
+             "REB": lambda p: int("rebound" in p["text"] and quem(p, 0)),
+             "AST": lambda p: int(p["scoringPlay"] and "assists)" in p["text"] and quem(p, 1))}
+    if any(c not in conta or sum(map(conta[c], lances)) != _num(st[c]) for c in cols):
+        return None
+    dele = [p for p in lances if p["period"]["number"] == quarto]
+    if not a.get("starter") and not any(quem(p, i) for p in dele for i in (0, 1)):
+        return None  # pode nem ter entrado nesse quarto: cada casa trata de um jeito
+    return sum(conta[c](p) for c in cols for p in dele)
+
+
 def _perna_nba(perna, resumo):
+    situ = resumo.get("header", {}).get("competitions", [{}])[0].get("status", {})
+    passou = lambda q: bool(situ["type"].get("completed") or (situ.get("period") or 0) > q
+                            or (situ.get("period") == q and situ["type"]["name"] in ("STATUS_END_PERIOD", "STATUS_HALFTIME")))
+    if perna["mercado"].lower() == "1º tempo - 1x2":
+        meio = [(c["team"]["displayName"], sum(int(x["displayValue"]) for x in c["linescores"][:2])) for c in resumo["header"]["competitions"][0]["competitors"]]
+        if perna["escolha"].lower() in ("empate", "x"):
+            return _res("green" if meio[0][1] == meio[1][1] else "red", passou(2))
+        v = [(n, meio[1 - i][1]) for i, (t, n) in enumerate(meio) if mesmo_nome(perna["escolha"], t)]
+        return _res("green" if v[0][0] > v[0][1] else "red", passou(2)) if len(v) == 1 else None
     if perna["mercado"].startswith("Vencedor (incluindo"):
         v = [c for c in resumo["header"]["competitions"][0]["competitors"]
              if mesmo_nome(perna["escolha"], c["team"]["displayName"])]
@@ -241,7 +266,8 @@ def _perna_nba(perna, resumo):
         pts = [int(c["score"]) for c in resumo["header"]["competitions"][0]["competitors"]
                if mesmo_nome(m.group(1), c["team"]["displayName"])]
         return bateu(pts[0], linha(perna["escolha"])) if len(pts) == 1 else None
-    cols, lin, nome = colunas_nba(perna["mercado"]), linha(perna["escolha"]), jogador_nba(perna["escolha"])
+    quarto = re.match(r"^([1-4])º quarto - (.+)$", perna["mercado"], re.I)
+    cols, lin, nome = colunas_nba(quarto[2] if quarto else perna["mercado"]), linha(perna["escolha"]), jogador_nba(perna["escolha"])
     if not (cols and lin and nome):
         return None
     achados = []
@@ -259,7 +285,11 @@ def _perna_nba(perna, resumo):
     if a.get("didNotPlay") or not a.get("stats"):
         return _nao_jogou(foto)
     st = dict(zip(nomes, a["stats"]))
-    res = bateu(sum(_num(st[c]) for c in cols), lin)
+    feito = _no_quarto(resumo, a, st, cols, int(quarto[1])) if quarto else sum(_num(st[c]) for c in cols)
+    if feito is None:
+        return None
+    res = bateu(feito, lin)
+    res.certo = res.certo or bool(quarto and passou(int(quarto[1])))
     res.foto = foto
     return res
 
@@ -491,6 +521,7 @@ def situacao(jogo, inicio, esporte, apostas):
         res = _perna_viva(p, resumo, esporte) if fase == "vivo" else _perna_nba(p, resumo) if esporte == 67 else _perna_futebol(p, resumo)
         return _pela_reserva(p, fontes[1:], res, esporte, fase == "vivo")
     return {"fase": fase, "tempo": _tempo(status, esporte) if fase == "vivo" else "",
+            "relogio": status.get("displayClock") if fase == "vivo" and esporte == 67 and status["type"]["name"] == "STATUS_IN_PROGRESS" else None,
             "times": [[n, c.get("score"), c["team"].get("logo")] for n, c in zip((a, b), cs)],
             "pernas": [[perna(p) for p in ps] for ps in apostas]}
 
@@ -498,6 +529,7 @@ def situacao(jogo, inicio, esporte, apostas):
 def titulo_perna(p):
     """(nome em destaque, detalhe): 'Austin Reaves', '+24,5 pontos'."""
     merc, esc = re.sub(r"\s*\((?:incluindo|incl)[^)]*\)", "", p["mercado"], flags=re.I).strip(), p["escolha"]
+    merc = re.sub(r" mais de/menos de$", "", merc, flags=re.I)
     if nome := jogador_nba(esc):
         lado, n = linha(esc)
         return nome, f"{'+' if lado == 'mais' else '-'}{n:g} ".replace(".", ",") + merc.lower()
