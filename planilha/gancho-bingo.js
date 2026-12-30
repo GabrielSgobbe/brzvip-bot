@@ -2,6 +2,16 @@
 // para as abertas e as resolvidas e entrega so a lista. Nao clica, nao aposta e nao guarda o acesso.
 (() => {
   const LISTA = /\/sb-app\/api\/sportsbook\/v\d+\/bets-reporting\/purchases$/, POR_PAGINA = 20, MAX_PAGINAS = 100;
+  // Com a aba ao fundo o site nao termina de carregar. Na aba que a extensao abre em "Minhas apostas", ele carrega como se estivesse
+  // na frente. Quando a pessoa abre a aba, volta tudo ao normal.
+  const real = Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState').get, escondida = () => real.call(document) === 'hidden';
+  if (escondida() && /\/my-bets\/?$/.test(location.pathname)) {
+    const quadro = window.requestAnimationFrame.bind(window);
+    Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => 'visible'});
+    Object.defineProperty(document, 'hidden', {configurable: true, get: () => false});
+    window.requestAnimationFrame = f => escondida() ? setTimeout(() => f(performance.now()), 16) : quadro(f);
+    document.addEventListener('visibilitychange', () => { if (!escondida()) { delete document.visibilityState; delete document.hidden; } }, true);
+  }
   const buscar = window.fetch.bind(window);
   let lendo = false, ultima = 0;
 
