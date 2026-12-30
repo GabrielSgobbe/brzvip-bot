@@ -75,6 +75,7 @@ h2 small{color:var(--suave);font-weight:400;font-size:13px}
 .placar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .apv{display:block;width:100%;text-align:left;border-top:1px solid var(--borda);padding:12px 0 0;margin-top:12px}
 .apv .topo{display:flex;justify-content:space-between;gap:10px;color:var(--suave);font-size:13px}
+.apv .topo>:last-child{white-space:nowrap;flex:none}
 .perna{display:grid;grid-template-columns:1fr auto;gap:0 12px;margin-top:8px}
 .perna em{font-style:normal;color:var(--suave);font-size:13px}
 .perna .dir{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
@@ -136,7 +137,7 @@ const cor = v => v > 0.004 ? 'bom' : v < -0.004 ? 'ruim' : '';
 const pct = (v, s) => v === null ? '—' : (s && v > 0 ? '+' : '') + v.toLocaleString('pt-BR', {maximumFractionDigits: 1}) + '%';
 const dia = i => new Date(i).toLocaleDateString('pt-BR', {day: '2-digit', month: '2-digit'});
 const hora = i => dia(i) + ', ' + new Date(i).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'});
-const lucro = a => a.status === 'green' ? a.stake * (a.odd - 1) : a.status === 'red' ? -a.stake : 0;
+const lucro = a => a.lucro != null ? a.lucro : a.status === 'green' ? a.stake * (a.odd - 1) : a.status === 'red' ? -a.stake : 0;
 const valor = t => { t = String(t).trim(); return Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t || NaN); };
 
 function contas(l) {
@@ -257,8 +258,8 @@ function gravarBanca(b) {  // so manda o que mudou: o resto continua acompanhand
     enviar(b, 'banca', {saldos, maximo: ler('#fmax', .01)}, 'Banca atualizada');
   } catch (e) { $('#erro').textContent = e.message; }
 }
-const linhaMinha = a => `<button class="item" data-editar="${a.tipo}:${a.id}"><span><strong>${esc(a.jogo)}</strong><em>${esc(a.escolha)}</em><em>${rs(a.stake)} @ ${n2(a.odd)} · ${esc(a.casas)} · ${hora(a.inicio)}</em></span>
-<span class="fim"><span class="selo">${MARCA[a.status] || '⏳'} ${NOMES[a.status] || 'Sem resultado'}</span>${a.status === 'green' || a.status === 'red' ? `<br><span class="${cor(lucro(a))}">${sinal(lucro(a))}</span>` : ''}</span></button>`;
+const linhaMinha = a => `<button class="item" data-editar="${a.tipo}:${esc(a.id)}"><span><strong>${esc(a.jogo)}</strong><em>${esc(a.escolha)}</em><em>${rs(a.stake)} @ ${n2(a.odd)} · ${esc(a.casas)} · ${hora(a.inicio)}</em></span>
+<span class="fim"><span class="selo">${a.cashout ? '💵 Cashout' : `${MARCA[a.status] || '⏳'} ${NOMES[a.status] || 'Sem resultado'}`}</span>${a.status === 'green' || a.status === 'red' ? `<br><span class="${cor(lucro(a))}">${sinal(lucro(a))}</span>` : ''}</span></button>`;
 const chaveDia = i => { const d = new Date(i); return d.getFullYear() * 1e4 + (d.getMonth() + 1) * 100 + d.getDate(); };
 const aSalvar = () => D.grupo.filter(a => !a.salva && !a.encerrada && new Date(a.inicio) > new Date());
 function linhaGrupo(a) {
@@ -287,24 +288,24 @@ function pernaViva(p, fase) {
   return `<span class="perna"><b>${esc(p.titulo)}</b><span class="dir">${conta}</span><em>${esc(p.detalhe)}</em><em class="dir">${aviso}</em>${p.falta && !p.estado ? `<span class="barra"><i style="width:${100 * p.feito / (p.feito + p.falta)}%"></i></span>` : ''}</span>`;
 }
 function jogoVivo(j) {
-  const fase = j.fase === 'vivo' ? `<small class="vivo">● ${esc(j.tempo || 'Ao vivo')}</small>` : `<small>${{antes: hora(j.inicio), final: 'Encerrado', sem: 'Sem placar agora'}[j.fase]}</small>`;
+  const fase = j.fase === 'vivo' ? `<small class="vivo">● ${esc(j.tempo || 'Ao vivo')}</small>` : `<small>${{antes: j.inicio && hora(j.inicio), final: 'Encerrado', sem: 'Sem placar'}[j.fase]}</small>`;
   return `<section class="card jogo"><h2><span>${j.times ? '' : esc(j.jogo)}</span>${fase}</h2>${j.times ? `<div class="placar">${j.times.map(t => `<span>${esc(t[0])}</span><span>${esc(t[1] ?? '–')}</span>`).join('')}</div>` : ''}${j.apostas.map(a =>
-    `<button class="apv" data-editar="${a.tipo}:${a.id}"><span class="topo"><span>${rs(a.stake)} @ ${n2(a.odd)} · ${esc(a.casas)}</span>${a.status === 'pendente' ? `<span>${j.fase === 'final' ? 'Conferindo' : 'Paga ' + rs(a.stake * a.odd)}</span>` : `<b class="${cor(lucro(a))}">${MARCA[a.status] || ''} ${NOMES[a.status] || 'Sem resultado'}${lucro(a) ? ' ' + sinal(lucro(a)) : ''}</b>`}</span>${a.pernas.map(p => pernaViva(p, j.fase)).join('')}</button>`).join('')}</section>`;
+    `<button class="apv" data-editar="${a.tipo}:${esc(a.id)}"><span class="topo"><span>${a.jogos > 1 ? `Múltipla, jogo ${a.n} de ${a.jogos} · ` : ''}${rs(a.stake)} @ ${n2(a.odd)} · ${esc(a.casas)}</span>${a.status === 'pendente' ? `<span>${j.fase === 'final' && a.jogos < 2 ? 'Conferindo' : 'Paga ' + rs(a.stake * a.odd)}</span>` : `<b class="${cor(lucro(a))}">${a.cashout ? '💵 Cashout' : `${MARCA[a.status] || ''} ${NOMES[a.status] || 'Sem resultado'}`}${lucro(a) ? ' ' + sinal(lucro(a)) : ''}</b>`}</span>${a.pernas.map(p => pernaViva(p, j.fase)).join('')}</button>`).join('')}</section>`;
 }
 async function verVivo() {  // uma volta por vez, so com a tela aberta
   clearTimeout(verVivo.t); if (tela !== 'vivo' || document.hidden) return;
   const n = verVivo.n = (verVivo.n || 0) + 1;
-  try { const v = await pedir('aovivo'); if (n !== verVivo.n) return; V = {jogos: v.jogos, hora: new Date()}; } catch (e) { if (n !== verVivo.n) return; V = {...V, erro: e.message}; }
+  try { const v = await pedir('aovivo'); if (n !== verVivo.n) return; V = {jogos: v.jogos, lidas: v.lidas, hora: new Date()}; } catch (e) { if (n !== verVivo.n) return; V = {...V, erro: e.message}; }
   if (tela === 'vivo') { const y = scrollY; pintar(); scrollTo(0, y); verVivo.t = setTimeout(verVivo, 15000); }
 }
 const TELAS = {
   vivo() {
     if (!V) return '<p class="vazio">Buscando seus jogos…</p>';
-    const l = V.jogos || [], ab = l.flatMap(j => j.apostas).filter(a => a.status === 'pendente'), grupo = (t, f) => { const g = l.filter(j => f.includes(j.fase)); return g.length ? `<h2 style="margin:18px 2px 10px">${t} <small>${g.length}</small></h2>` + g.map(jogoVivo).join('') : ''; };
-    return `<p class="rot" style="margin:0 2px 12px" role="status">${V.erro ? '⚠️ ' + esc(V.erro) : 'Atualiza sozinho a cada 15 segundos · ' + V.hora.toLocaleTimeString('pt-BR')}</p>` +
+    const l = V.jogos || [], ab = [...new Map(l.flatMap(j => j.apostas).filter(a => a.status === 'pendente').map(a => [a.tipo + a.id, a])).values()], grupo = (t, f) => { const g = l.filter(j => f.includes(j.fase)); return g.length ? `<h2 style="margin:18px 2px 10px">${t} <small>${g.length}</small></h2>` + g.map(jogoVivo).join('') : ''; };
+    return `<p class="rot" style="margin:0 2px 12px" role="status">${V.erro ? '⚠️ ' + esc(V.erro) : 'Atualiza sozinho a cada 15 segundos · ' + V.hora.toLocaleTimeString('pt-BR') + (V.lidas ? '<br>Casas lidas ' + haQuanto(V.lidas) : '')}</p>` +
       (ab.length ? `<div class="dupla">${bloco('Em aberto', rs(ab.reduce((t, a) => t + a.stake, 0)))}${bloco('Se todas baterem', rs(ab.reduce((t, a) => t + a.stake * a.odd, 0)), 'bom')}</div>` : '') +
       (l.length || V.erro ? grupo('Jogos agora', ['vivo', 'sem']) + grupo('Ainda vão começar', ['antes']) + grupo('Terminaram', ['final'])
-        : '<p class="vazio">Nenhuma aposta sua com jogo agora ou nas próximas 24 horas. Salve uma entrada do grupo e ela aparece aqui.</p><button class="lancar" data-ir="salvar">Ver entradas do grupo</button>'); },
+        : '<p class="vazio">Nenhuma aposta sua em aberto ou com jogo nas últimas horas. Salve uma entrada do grupo e ela aparece aqui.</p><button class="lancar" data-ir="salvar">Ver entradas do grupo</button>'); },
   inicio() { const l = filtradas(), c = contas(l);
     return minhaBanca() + filtros() + `<section class="card"><div class="rot">Lucro total</div><div class="grande ${cor(c.lucro)}">${sinal(c.lucro)}</div>${grafico(l)}</section>
 <div class="dupla">${bloco('ROI', pct(c.roi, 1), cor(c.roi || 0))}${bloco('Acerto', pct(c.acerto))}${bloco('Apostado (fechadas)', rs(c.apostado))}${bloco('Apostas', l.length)}</div>
@@ -320,7 +321,7 @@ const TELAS = {
   salvar() { diaG = 'salvar'; return entradas(400); },
   perfil() { const c = contas(D.apostas);
     return `<div class="card"><div class="num">${esc(nome(1))}</div><div class="rot">Grupo VIP · ${esc(D.nome)}</div></div><div class="dupla">${bloco('Apostas salvas', D.apostas.length)}${bloco('Lucro geral', sinal(c.lucro), cor(c.lucro))}</div>${meusClientes()}
-<section class="card" style="display:grid;gap:10px"><h2 style="margin:0">Como funciona</h2><p>Tocou em <b>Apostar</b>, a casa abre com o bilhete e a aposta <b>já fica salva</b> aqui. Se desistir, abra a aposta e toque em Apagar.</p><p>Já tinha apostado? <b>Salvar</b> guarda com um toque. Para mudar valor ou odd, toque na aposta. Se apostou outro valor ou pegou outra odd, ajuste antes.</p><p>Em <b>Ao vivo</b> você acompanha o placar e quanto falta nas entradas do grupo que salvou. As lançadas no + não aparecem lá.</p><p>Apostou por fora? Toque no <b>+</b>. Depois do jogo, abra a aposta e marque o resultado.</p><p>Nas entradas do grupo o bot confere o resultado sozinho, e você pode corrigir se precisar.</p><p>O lucro conta no <b>dia do jogo</b>. Só você vê suas apostas.</p></section>`; }
+<section class="card" style="display:grid;gap:10px"><h2 style="margin:0">Como funciona</h2><p>Tocou em <b>Apostar</b>, a casa abre com o bilhete e a aposta <b>já fica salva</b> aqui. Se desistir, abra a aposta e toque em Apagar.</p><p>Já tinha apostado? <b>Salvar</b> guarda com um toque. Para mudar valor ou odd, toque na aposta. Se apostou outro valor ou pegou outra odd, ajuste antes.</p><p>Em <b>Ao vivo</b> você acompanha o placar e quanto falta nas entradas do grupo que salvou. As lançadas no + não aparecem lá, porque o bot não sabe qual é o jogo.</p><p>Apostou por fora? Toque no <b>+</b>. Depois do jogo, abra a aposta e marque o resultado.</p><p>Nas entradas do grupo o bot confere o resultado sozinho, e você pode corrigir se precisar.</p><p>O lucro conta no <b>dia do jogo</b>. Só você vê suas apostas.</p></section>`; }
 };
 function nome(inteiro) { const u = tg?.initDataUnsafe?.user || {}; return inteiro ? [u.first_name, u.last_name].filter(Boolean).join(' ') : u.first_name || ''; }
 function pintar() {
@@ -355,6 +356,13 @@ function abrir(f, titulo) {
 <div class="dupla" style="margin:14px 0 0">${bloco('Retorno', '<span id="fret">—</span>')}${bloco('Lucro se bater', '<span id="fluc">—</span>')}</div>
 <p id="erro" role="alert"></p><div class="acoes" style="margin-top:4px"><button class="pri" data-gravar>${nova ? 'Salvar aposta' : 'Salvar mudanças'}</button>${nova ? '' : '<button class="sec ruim" data-apagar>Apagar aposta</button>'}<button class="sec" data-fechar>Cancelar</button></div>`;
   prever(); $('#folha').showModal(); $('#folha').scrollTop = 0; tg?.BackButton?.show();
+}
+function verDaCasa(id) {  // lida na casa: so mostra, quem manda no resultado e a casa
+  const a = D.apostas.find(x => x.tipo === 'casa' && x.id === id); if (!a) return api('dados').then(pintar).catch(() => {});
+  $('#folha').innerHTML = `<h3>${esc(a.jogo)}</h3><p style="margin-top:10px">${esc(a.escolha)}</p><p class="rot" style="margin-top:6px">${esc(a.casas)} · apostada em ${hora(a.criada)}</p>
+<div class="dupla" style="margin:14px 0 0">${bloco('Valor', rs(a.stake))}${bloco('Odd', n2(a.odd))}${bloco('Resultado', a.cashout ? 'Cashout' : NOMES[a.status])}${a.status === 'pendente' ? bloco('Paga se bater', rs(a.stake * a.odd)) : bloco('Lucro', sinal(lucro(a)), cor(lucro(a)))}</div>
+<p class="rot" style="margin-top:12px">Essa veio direto da casa. O resultado muda sozinho quando ela fecha a aposta.</p><div class="acoes"><button class="sec" data-fechar>Fechar</button></div>`;
+  $('#folha').showModal(); $('#folha').scrollTop = 0; tg?.BackButton?.show();
 }
 function prever() { const s = valor($('#fstake').value), o = valor($('#fodd').value), ok = s > 0 && o > 1; $('#fret').textContent = ok ? rs(s * o) : '—'; $('#fluc').textContent = ok ? rs(s * (o - 1)) : '—'; }
 const fechar = () => { $('#zoom').close(); $('#folha').close(); };
@@ -426,7 +434,7 @@ document.addEventListener('click', e => {
   else if ('ver' in d) abrirEntrada(+d.ver);
   else if ('salvar' in d) salvarJa(+d.salvar, b);
   else if ('apostar' in d) { const a = D.grupo.find(x => x.id == d.apostar); $('#zoom').close(); a.links.length === 1 ? apostar(a, 0) : abrirEntrada(a.id); }
-  else if ('editar' in d) { const [t, i] = d.editar.split(':'); abrir({...D.apostas.find(a => a.tipo === t && a.id == i)}, 'Editar aposta'); }
+  else if ('editar' in d) { const [t, ...resto] = d.editar.split(':'), i = resto.join(':'); if (t === 'casa') return verDaCasa(i); abrir({...D.apostas.find(a => a.tipo === t && a.id == i)}, 'Editar aposta'); }
   else if ('valor' in d) { $('#fstake').value = n2(+d.valor); prever(); }
   else if ('res' in d) { form.auto = !d.res; form.status = d.res; b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); }
   else if ('link' in d) { const s = valor($('#fstake').value), o = valor($('#fodd').value); fechar(); apostar({...form, ...(s > 0 && o > 1 ? {stake: s, odd: o, fixo: 1} : {})}, +d.link); }

@@ -26,6 +26,7 @@ const centavos = v => Math.round((v + Number.EPSILON) * 100) / 100;
 const num = v => Number.isFinite(Number(v)) ? Number(v) : 0;
 const simples = t => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\([^)]*prorrogacao[^)]*\)/g, '').replace(/\s+/g, ' ').trim();
 const instante = t => new Date(/(Z|[+-]\d\d:?\d\d)$/.test(t) ? t : t + 'Z');
+const quandoComeca = t => t && !isNaN(instante(String(t))) ? instante(String(t)).toISOString() : null;
 const diaDe = t => { const d = instante(t); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); };
 
 // 0 em aberto, 1 ganha, 2 perdida, 4 cashout, 8/18/21 devolvida. O resto ainda esta em andamento.
@@ -41,7 +42,7 @@ function arrumar(b, casa) {
     chave: casa + '|' + b.id, casa, id: String(b.ticket || b.id), criada: String(b.createdDate), situacao, valor, odd,
     voltou: centavos(voltou), possivel: situacao === 'pendente' ? centavos(num(b.openPotWin) || num(b.totalWin) || cheio) : 0,
     jogos: b.selections.map(s => ({
-      evento: num(s.eventId), jogo: String(s.eventName ?? '').replace(' vs. ', ' x '),
+      evento: num(s.eventId), inicio: quandoComeca(s.eventDate), esporte: num(s.sportId), jogo: String(s.eventName ?? '').replace(' vs. ', ' x '),
       pernas: (s.isBetBuilder && s.bbOdds?.length ? s.bbOdds.map(o => ({id: num(o.id), mercado: o.marketName, escolha: o.oddName}))
         : [{id: num(s.id), mercado: s.marketName, escolha: s.name}]).map(p => ({...p, mercado: String(p.mercado ?? '').trim(), escolha: time(p, s.eventName)})),
     })),
@@ -61,7 +62,7 @@ function arrumarJ7(b, casa) {
     voltou: centavos({green: num(b.payout) || cheio, red: 0, cashout: num(b.payout), devolvida: gratis ? 0 : num(b.payout) || valor, pendente: 0}[situacao]),
     possivel: situacao === 'pendente' ? num(b.payoutPotential) || cheio : 0,
     jogos: b.groups.map(g => ({
-      evento: num(g.matchId), jogo: [nome(g.teams?.home ?? g.home), nome(g.teams?.away ?? g.away)].filter(Boolean).join(' x '),
+      evento: num(g.matchId), inicio: quandoComeca(g.start ?? g.startsAt), esporte: 0, jogo: [nome(g.teams?.home ?? g.home), nome(g.teams?.away ?? g.away)].filter(Boolean).join(' x '),
       pernas: (g.legs || []).map(l => ({id: 'j7:' + String(l.key ?? '').split('|').slice(1).join('|'), mercado: String(l.market ?? '').trim(), escolha: String(l.label ?? '').trim()})),
     })),
   };

@@ -923,7 +923,7 @@ class MiniApp(unittest.TestCase):
         db = self.banco()
         self.addCleanup(db.close)
         hora = lambda **t: (bot.agora() + timedelta(**t)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        for i, quando in ((1, hora(hours=-1)), (2, hora(hours=3)), (3, hora(days=-2)), (4, hora(hours=-1))):
+        for i, quando in ((1, hora(hours=-1)), (2, hora(hours=3)), (3, hora(days=-4)), (4, hora(hours=-1))):
             db.execute("INSERT OR REPLACE INTO apostas(id,chave,criada,inicio,jogo,esporte,pernas,casas,odd,rec,stake,msg) VALUES(?,?,?,?,?,67,?,'BR365',1.5,'cheia',50,1)",
                        (i, str(i), quando, quando, "ABCD"[i - 1] + " vs. Z", json.dumps(ps)))
         db.executemany("INSERT INTO salvas(usuario,aposta) VALUES(?,?)", [(3, 1), (3, 2), (3, 3), (4, 4)])
@@ -950,6 +950,59 @@ class MiniApp(unittest.TestCase):
         with mock.patch.object(r, "situacao", side_effect=OSError), self.assertLogs("bot", "WARNING"):
             self.assertEqual([(j["jogo"], j["fase"]) for j in ver()], [("A x Z", "sem"), ("B x Z", "antes")])  # fonte fora do ar: a aposta continua na tela
         self.assertEqual(self.pedir("/api/aovivo", init=assinar(99))[0], 403)
+
+    def test_apostas_lidas_na_casa(self):
+        self.addCleanup(setattr, app, "url", app.url)
+        app.url = "https://a.trycloudflare.com"
+        hora = lambda **t: (bot.agora() + timedelta(**t)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        db = self.banco()
+        self.addCleanup(db.close)
+        db.execute("UPDATE apostas SET chave='18:7@BR365', esporte=66, inicio=? WHERE id=1", (hora(hours=2),))
+        db.execute("INSERT INTO salvas(usuario,aposta) VALUES(3,1)")
+        db.commit()
+
+        def chave(quem):
+            c = json.loads(self.pedir("/api/extensao", {}, assinar(quem))[1])["codigo"]
+            return base64.urlsafe_b64decode(c + "=" * (-len(c) % 4)).decode().split("|")[1]
+
+        def mandar(k, *apostas):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(self.base + "/api/apostas", json.dumps({"apostas": apostas}).encode(), {"X-Extensao": k})) as x:
+                    return x.status, json.load(x).get("guardadas")
+            except urllib.error.HTTPError as e:
+                with e:
+                    return e.code, None
+        dados = lambda quem=3: json.loads(self.pedir("/api/dados", init=assinar(quem))[1])
+        ver = lambda quem=3: json.loads(self.pedir("/api/aovivo", init=assinar(quem))[1])
+        jogo = lambda ev, nome, inicio, merc, esc, id_, esporte=67: {"evento": ev, "jogo": nome, "inicio": inicio, "esporte": esporte, "pernas": [{"id": id_, "mercado": merc, "escolha": esc}]}
+        ap = lambda n, *jogos, **m: {"chave": f"BR365|{n}", "casa": "BR365", "criada": hora(hours=-3), "situacao": "pendente", "valor": 10, "odd": 2, "voltou": 0, "jogos": list(jogos), **m}
+        pontos = lambda ev, nome, **t: jogo(ev, nome, hora(**t), "Pontos", "Austin Reaves (LAL) mais 24,5", 9)
+        k = chave(3)
+        banca = dados()["banca"]
+        self.assertEqual(mandar(k, ap(1, {**jogo(18, "A x B", None, "Ambas marcam", "Sim", 7), "esporte": 0}),  # a mesma que estava salva: nao repete, e o horario vem do grupo
+                                ap(2, pontos(20, "C x D", hours=-1), pontos(21, "E x F", hours=4)),
+                                ap(3, pontos(22, "G x H", hours=-30), situacao="cashout", voltou=14),
+                                {"chave": "BR365|4"}, ap(5, casa="Outra")), (200, 3))  # as duas ultimas vieram estranhas
+        self.assertEqual(mandar("x")[0], 401)
+        d = dados()
+        self.assertEqual(sorted((a["tipo"], a["id"], a["status"], a["lucro"]) for a in d["apostas"]),
+                         [("casa", "BR365|1", "pendente", 0), ("casa", "BR365|2", "pendente", 0), ("casa", "BR365|3", "green", 4)])
+        self.assertEqual((d["banca"], dados(4)["apostas"], ver(4)["jogos"]), (banca, [], []))  # o saldo nao mexe, e ninguem mais ve
+        app._jogos.clear()
+        self.addCleanup(app._jogos.clear)
+        sit = lambda jogo, inicio, esporte, apostas: {"fase": "vivo", "tempo": "2º quarto", "times": [["C", "9", None], ["D", "8", None]],
+                                                      "pernas": [[r.bateu(15, r.linha(p["escolha"])) for p in x] for x in apostas]}
+        with mock.patch.object(r, "situacao", sit):
+            v = ver()
+        self.assertTrue(v["lidas"])
+        self.assertEqual([(j["jogo"], j["fase"], j["apostas"][0]["n"], j["apostas"][0]["jogos"]) for j in v["jogos"]],
+                         [("C x D", "vivo", 1, 2), ("A x B", "antes", 1, 1), ("E x F", "antes", 2, 2)])
+        self.assertEqual(v["jogos"][0]["apostas"][0]["pernas"][0]["falta"], 10)
+        self.assertEqual(mandar(k, ap(2, pontos(20, "C x D", hours=-9), situacao="green", voltou=20)), (200, 1))  # lida de novo: so atualiza
+        self.assertEqual([(a["id"], a["lucro"]) for a in dados()["apostas"] if a["id"] == "BR365|2"], [("BR365|2", 10)])
+        with closing(self.banco()) as outro:
+            app.liberar(outro, 4, "Ana", None)
+        self.assertEqual(mandar(chave(4), ap(9))[0], 403)  # cliente com a banca liberada ainda nao manda
 
     def test_banca(self):
         def g(acao, quem=3, **d):

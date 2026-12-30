@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
   "name": "BRZVIP - Minhas apostas",
-  "version": "1.4",
+  "version": "1.5",
   "description": "Lê o histórico de apostas e o saldo das casas em que você já está logado, compara com o grupo e monta a planilha. Não vê senha e não aposta.",
   "icons": {"128": "logo.png"},
   "action": {"default_title": "Minhas apostas"},
-  "permissions": ["storage", "scripting"],
+  "permissions": ["storage", "scripting", "alarms"],
   "host_permissions": ["https://*.trycloudflare.com/*"],
   "optional_host_permissions": ["https://*/*"],
   "background": {"service_worker": "fundo.js"},

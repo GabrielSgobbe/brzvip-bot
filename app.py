@@ -19,6 +19,7 @@ import subprocess
 import threading
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as Demorou
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -54,6 +55,10 @@ def preparar(db):
     db.execute("""CREATE TABLE IF NOT EXISTS clientes(id INTEGER PRIMARY KEY, nome TEXT, usuario INT UNIQUE, convite TEXT UNIQUE,
                   dias INT, ate TEXT)""")
     db.execute("CREATE TABLE IF NOT EXISTS extensoes(usuario INTEGER PRIMARY KEY, chave TEXT UNIQUE)")
+    # o que a extensao do dono leu nas casas; jogos = lista em JSON
+    db.execute("""CREATE TABLE IF NOT EXISTS lidas(usuario INT, chave TEXT, casa TEXT, criada TEXT, situacao TEXT, odd REAL, valor REAL,
+                  voltou REAL, jogos TEXT, PRIMARY KEY(usuario, chave))""")
+    db.execute("CREATE TABLE IF NOT EXISTS leituras(usuario INTEGER PRIMARY KEY, lido TEXT)")
     db.execute("CREATE TABLE IF NOT EXISTS maximos(usuario INTEGER PRIMARY KEY, valor REAL)")
     db.commit()
 
@@ -280,35 +285,129 @@ def dados(db, quem, cfg):
     ini = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
     grupo = db.execute(f"""SELECT *, id IN (SELECT aposta FROM salvas WHERE usuario=?) salva FROM apostas
                           WHERE {ENTRADA} AND inicio>=? ORDER BY inicio LIMIT 1200""", (quem, ini))
-    apostas = minhas(db, quem, cfg["stake"])
+    apostas = [{c: v for c, v in a.items() if c != "jogos"} for a in todas(db, quem, cfg["stake"])]
     acesso = tem_acesso(db, quem)  # sem acesso a banca, o app e so o do grupo
     return {"nome": cfg["nome"], "casas": [*cfg["casas"], *(extras(db, quem) if acesso else [])], "apostas": apostas,
-            "banca": banca(db, quem, apostas) if acesso else None, "clientes": clientes(db) if e_dono(db, quem) else None,
+            "banca": banca(db, quem, minhas(db, quem, cfg["stake"])) if acesso else None, "clientes": clientes(db) if e_dono(db, quem) else None,
             "grupo": [dict(aposta(r), salva=bool(r["salva"])) for r in grupo]}
+
+
+# ---------- apostas lidas nas casas: a extensao do dono manda sozinha ----------
+
+SITUACOES = {"pendente": "pendente", "green": "green", "red": "red", "devolvida": "anulada", "cashout": "cashout"}
+_jogos_da_casa = {}  # numero do jogo -> (vale ate, (inicio, esporte))
+
+
+def _jogo_da_casa(db, casa, evento):
+    """(inicio, esporte) pelo numero do jogo, quando a extensao nao trouxe: das odds do grupo ou da propria casa."""
+    r = db.execute("SELECT inicio, esporte FROM apostas WHERE chave LIKE ? ORDER BY id DESC LIMIT 1", (f"{evento}:%",)).fetchone()
+    if r or not evento or casa not in valor.CASAS:
+        return tuple(r) if r else (None, None)
+    vale, achado = _jogos_da_casa.get(evento, (0, None))
+    if time.time() > vale:
+        _, api, integ = valor.CASAS[casa]
+        try:
+            ev = valor.baixar(f"{api}/events/{evento}?integration={integ}", 8)["data"]["event"]
+            achado = ev["startDate"], ev["sportId"]
+        except Exception:  # jogo antigo some da casa
+            achado = None, None
+        _jogos_da_casa[evento] = time.time() + 3600, achado
+    return achado
+
+
+def _iso(t):
+    try:
+        d = datetime.fromisoformat(t.replace("Z", "+00:00"))
+        return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (AttributeError, ValueError, OverflowError):
+        return None
+
+
+def apostas_lidas(db, quem, d):
+    """Guarda o que a extensao leu nas casas. A mesma aposta, lida de novo, so atualiza."""
+    lista = d.get("apostas")
+    if not isinstance(lista, list) or len(lista) > 200:
+        raise ValueError("Pedido inválido")
+    curto = lambda v: str(v or "").strip()[:200]
+    linhas = []
+    for a in lista:
+        try:
+            chave, casa, criada, situacao = a["chave"], a["casa"], _iso(a["criada"]), SITUACOES[a["situacao"]]
+            if not (isinstance(chave, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,29}", casa) and chave.startswith(casa + "|") and len(chave) < 120 and criada):
+                raise ValueError
+            jogos = []
+            for j in a["jogos"][:30]:
+                evento = int(j.get("evento") or 0)
+                inicio, esporte = _iso(j.get("inicio")), j.get("esporte")
+                if not inicio or type(esporte) is not int or not esporte:
+                    achou = _jogo_da_casa(db, casa, evento)
+                    inicio, esporte = inicio or achou[0], esporte if type(esporte) is int and esporte else achou[1]
+                jogos.append({"evento": evento, "jogo": curto(j.get("jogo")), "inicio": inicio, "esporte": esporte,
+                              "pernas": [{"id": curto(p.get("id")), "mercado": curto(p.get("mercado")), "escolha": curto(p.get("escolha"))} for p in j["pernas"][:30]]})
+            linhas.append((quem, chave, casa, criada, situacao, numero(a["odd"], 0, 1e7), numero(a["valor"], 0, 1e7), numero(a["voltou"], 0, 1e9), json.dumps(jogos, ensure_ascii=False)))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue  # uma aposta estranha nao segura as outras
+    db.executemany("INSERT OR REPLACE INTO lidas(usuario,chave,casa,criada,situacao,odd,valor,voltou,jogos) VALUES(?,?,?,?,?,?,?,?,?)", linhas)
+    db.commit()
+    return len(linhas)
+
+
+def _lidas(db, quem):
+    saida = []
+    for r in db.execute("SELECT * FROM lidas WHERE usuario=?", (quem,)):
+        jogos, sit = json.loads(r["jogos"]), r["situacao"]
+        ganho = 0 if sit == "pendente" else round(r["voltou"] - r["valor"], 2)
+        inicios = [j["inicio"] for j in jogos if j["inicio"]]
+        saida.append({"id": r["chave"], "tipo": "casa", "criada": r["criada"], "inicio": min(inicios) if inicios else r["criada"],
+                      "jogo": " / ".join(dict.fromkeys(j["jogo"] for j in jogos)), "escolha": " + ".join(f"{p['mercado']}: {p['escolha']}" for j in jogos for p in j["pernas"]),
+                      "casas": r["casa"], "casa": r["casa"], "opcoes": [r["casa"]], "odd": r["odd"], "stake": r["valor"], "chance": None, "encerrada": False, "links": [], "auto": True,
+                      "status": sit if sit != "cashout" else "green" if ganho >= 0 else "red", "cashout": sit == "cashout", "lucro": ganho, "jogos": jogos})
+    return saida
+
+
+def todas(db, quem, padrao):
+    """As marcadas no app e as lidas nas casas, sem repetir: quando a casa ja mostra a aposta, vale a da casa."""
+    suas, da_casa = minhas(db, quem, padrao), _lidas(db, quem)
+    if not da_casa:
+        return suas
+    texto_de = lambda ps: frozenset((p["mercado"].lower(), p["escolha"].lower()) for p in ps)
+    simples = [(a["casa"], j["evento"], frozenset(str(p["id"]) for p in j["pernas"]), texto_de(j["pernas"])) for a in da_casa if len(a["jogos"]) == 1 for j in a["jogos"]]
+    crus = {r["id"]: r for r in db.execute("SELECT a.id, a.chave, a.pernas FROM salvas s JOIN apostas a ON a.id=s.aposta WHERE s.usuario=?", (quem,))}
+    sobra, ficam = list(da_casa), []
+    dia = lambda t: datetime.fromisoformat(t.replace("Z", "+00:00"))
+    for a in suas:
+        if a["tipo"] == "grupo":
+            evento, _, ids = crus[a["id"]]["chave"].split("@")[0].partition(":")
+            ids, ps = frozenset(ids.split(",")), texto_de(json.loads(crus[a["id"]]["pernas"]))
+            if any(str(ev) == evento and (i == ids or t == ps) and c in ([a["casa"]] if a["casa"] else a["opcoes"]) for c, ev, i, t in simples):
+                continue
+        else:  # lancada a mao: mesma casa, valor e odd, em dias proximos. Cada uma da casa cobre uma so
+            par = next((x for x in sobra if x["casa"] == a["casa"] and x["stake"] == a["stake"] and abs(x["odd"] - a["odd"]) < .011
+                        and abs(dia(x["inicio"]) - dia(a["inicio"])) < timedelta(days=1)), None)
+            if par:
+                sobra.remove(par)
+                continue
+        ficam.append(a)
+    return sorted(ficam + da_casa, key=lambda a: a["inicio"], reverse=True)
 
 
 # ---------- ao vivo: as apostas da pessoa, com o jogo rolando ----------
 
-_jogos, _vez = {}, threading.Lock()  # (jogo, inicio, esporte, pernas) -> (vale ate, situacao): varias pessoas olhando fazem uma consulta so
+_jogos, _fila = {}, ThreadPoolExecutor(8)  # (jogo, inicio, esporte, pernas) -> (vale ate, situacao): varias pessoas olhando fazem uma consulta so
 
 
-def _situacao(jogo, inicio, esporte, pernas):
-    k = jogo, inicio, esporte, pernas
-    guardada = lambda: _jogos.get(k, (0, None))
-    if time.time() > guardada()[0] and _vez.acquire(timeout=8):  # fonte lenta: mostra a ultima que deu certo
+def _situacao(k):
+    vale, sit = _jogos.get(k, (0, None))
+    if time.time() > vale:
+        jogo, inicio, esporte, pernas = k
         try:
-            if time.time() > guardada()[0]:
-                try:
-                    sit = resultados.situacao(jogo, inicio, esporte, [json.loads(pernas)])
-                except Exception as e:
-                    log.warning("ao vivo falhou: %r", e)
-                    sit = guardada()[1]
-                for velha in [x for x, v in list(_jogos.items()) if time.time() - v[0] > 3600]:
-                    _jogos.pop(velha, None)
-                _jogos[k] = (time.time() + (120 if sit and sit["fase"] == "final" else 12), sit)
-        finally:
-            _vez.release()
-    return guardada()[1]
+            sit = resultados.situacao(jogo, inicio, esporte, [json.loads(p) for p in pernas])
+        except Exception as e:  # fonte fora do ar: fica a ultima que deu certo
+            log.warning("ao vivo falhou: %r", e)
+        for velha in [x for x, v in list(_jogos.items()) if time.time() - v[0] > 3600]:
+            _jogos.pop(velha, None)
+        _jogos[k] = (time.time() + (300 if sit and sit["fase"] == "final" else 12), sit)
+    return sit
 
 
 def _perna(p, f, final):
@@ -319,26 +418,54 @@ def _perna(p, f, final):
 
 
 def ao_vivo(db, quem, cfg):
-    """Jogos das apostas salvas da pessoa: os que comecaram ha ate 6 horas e os que comecam nas proximas 24."""
-    agora, jogos = datetime.now(timezone.utc), {}
+    """Jogos das apostas da pessoa: os das ultimas 6 horas e os que ainda vao comecar. Aposta em aberto fica ate 3 dias, ate a casa fechar.
+    Multipla de varios jogos aparece em cada jogo, com o que e dele."""
+    agora, jogos, consultas = datetime.now(timezone.utc), {}, {}
     crus = {r["id"]: r for r in db.execute("SELECT a.id, a.jogo, a.inicio, a.esporte, a.pernas FROM salvas s JOIN apostas a ON a.id=s.aposta WHERE s.usuario=?", (quem,))}
-    for a in minhas(db, quem, cfg["stake"]):
-        if a["tipo"] != "grupo":
+    for a in todas(db, quem, cfg["stake"]):
+        if a["tipo"] == "manual":
             continue  # lancada a mao: so tem texto, nao da para achar o jogo
-        r = crus[a["id"]]
-        passou = agora - datetime.fromisoformat(r["inicio"].replace("Z", "+00:00"))
-        if not timedelta(hours=-24) <= passou <= timedelta(hours=6):
+        if a["tipo"] == "grupo":
+            r = crus[a["id"]]
+            dela = [{"jogo": r["jogo"], "inicio": r["inicio"], "esporte": r["esporte"], "pernas": json.loads(r["pernas"])}]
+        else:
+            dela = [dict(j, jogo=j["jogo"].replace(" x ", " vs. ")) for j in a["jogos"]]
+        # numa multipla em aberto, o jogo que ja acabou continua na tela com os outros
+        idades = [agora - datetime.fromisoformat((j["inicio"] or a["criada"]).replace("Z", "+00:00")) for j in dela]
+        if not idades or min(idades) > (timedelta(days=3) if a["status"] == "pendente" else timedelta(hours=6)):
             continue
-        sit = _situacao(r["jogo"], r["inicio"], r["esporte"], r["pernas"]) if passou >= timedelta(0) else None
-        pernas = json.loads(r["pernas"])
-        j = jogos.setdefault((r["jogo"], r["inicio"]), {"jogo": a["jogo"], "inicio": a["inicio"], "fase": "sem" if passou >= timedelta(0) else "antes",
-                                                        "tempo": "", "times": None, "apostas": []})
+        for n, (j, idade) in enumerate(zip(dela, idades)):
+            comecou = j["inicio"] and idade >= timedelta(0)
+            k = j["jogo"], j["inicio"], j["esporte"]
+            cartao = jogos.setdefault(k, {"jogo": j["jogo"].replace(" vs. ", " x "), "inicio": j["inicio"], "fase": "sem" if comecou or not j["inicio"] else "antes",
+                                          "tempo": "", "times": None, "apostas": []})
+            pernas = json.dumps(j["pernas"], ensure_ascii=False)
+            if comecou and j["esporte"] in resultados.LIGAS and idade < timedelta(days=4):
+                consultas.setdefault(k, {})[pernas] = None
+            cartao["apostas"].append({**{c: a[c] for c in ("id", "tipo", "odd", "stake", "status", "casas")}, "lucro": a.get("lucro"), "cashout": a.get("cashout", False),
+                                      "jogos": len(dela), "n": n + 1, "pernas": pernas})
+    pedidos = {k: _fila.submit(_situacao, (*k, tuple(ps))) for k, ps in consultas.items()}
+    ate = time.time() + 10
+    for k, c in jogos.items():
+        sit = None
+        if k in pedidos:
+            try:
+                sit = pedidos[k].result(max(0, ate - time.time()))
+            except Demorou:  # fonte lenta: mostra a ultima que deu certo
+                sit = _jogos.get((*k, tuple(consultas[k])), (0, None))[1]
+        feitas = dict(zip(consultas.get(k, {}), sit["pernas"])) if sit else {}
         if sit:
-            j.update(fase=sit["fase"], tempo=" · ".join(filter(None, (sit["tempo"], sit.get("relogio")))), times=[t[:2] for t in sit["times"]])
-        j["apostas"].append({**{c: a[c] for c in ("id", "tipo", "odd", "stake", "status", "casas")},
-                             "pernas": [_perna(p, f, bool(sit) and sit["fase"] == "final") for p, f in zip(pernas, sit["pernas"][0] if sit else [None] * len(pernas))]})
+            c.update(fase=sit["fase"], tempo=" · ".join(filter(None, (sit["tempo"], sit.get("relogio")))), times=[t[:2] for t in sit["times"]])
+        for a in c["apostas"]:
+            ps = json.loads(a["pernas"])
+            a["pernas"] = [_perna(p, f, c["fase"] == "final") for p, f in zip(ps, feitas.get(a["pernas"]) or [None] * len(ps))]
     ordem = {"vivo": 0, "sem": 1, "antes": 2, "final": 3}
-    return {"jogos": sorted(jogos.values(), key=lambda j: (ordem[j["fase"]], j["inicio"]))}
+    return {"jogos": sorted(jogos.values(), key=lambda j: (ordem[j["fase"]], j["inicio"] or "")), "lidas": _ultima_leitura(db, quem)}
+
+
+def _ultima_leitura(db, quem):
+    r = db.execute("SELECT lido FROM leituras WHERE usuario=?", (quem,)).fetchone()
+    return r and r[0]
 
 
 @functools.lru_cache(400)
@@ -560,13 +687,13 @@ def criar_servidor(banco, token, cfg, membro, porta=PORTA):
 
         def do_POST(self):
             acao = {"/api/gravar": "gravar", "/api/apagar": "apagar", "/api/banca": "banca", "/api/extensao": "extensao",
-                    "/api/desligar": "desligar", "/api/saldo": "saldo", "/api/convite": "convite", "/api/cliente": "cliente"}.get(self.path)
+                    "/api/desligar": "desligar", "/api/saldo": "saldo", "/api/convite": "convite", "/api/cliente": "cliente", "/api/apostas": "apostas"}.get(self.path)
             tam = self.headers.get("Content-Length", "")
-            if not acao or not tam.isdigit() or int(tam) > 5000:
+            if not acao or not tam.isdigit() or int(tam) > (1_000_000 if acao == "apostas" else 5000):
                 self.close_connection = True
                 return self.responder(400, {"erro": "Pedido inválido"})
             corpo = self.rfile.read(int(tam))
-            if acao == "saldo":
+            if acao in ("saldo", "apostas"):
                 if (u := self.da_extensao()) is None:
                     return
             elif (u := self.quem()) is None:
@@ -584,6 +711,13 @@ def criar_servidor(banco, token, cfg, membro, porta=PORTA):
                         return self.responder(200, dict(dados(db, u, cfg), link=link))
                     if acao in ("banca", "extensao", "desligar") and not tem_acesso(db, u):
                         raise ValueError("A banca é liberada à parte. Fale com o dono do grupo")
+                    if acao == "apostas":  # uso pessoal: so o codigo do dono, nunca o de um cliente
+                        if not e_dono(db, u):
+                            return self.responder(403, {"erro": "Só para o dono do grupo"})
+                        n = apostas_lidas(db, u, d)
+                        db.execute("INSERT OR REPLACE INTO leituras VALUES(?,?)", (u, datetime.now(timezone.utc).isoformat()))
+                        db.commit()
+                        return self.responder(200, {"ok": True, "guardadas": n})
                     if acao == "saldo":
                         saldo_lido(db, u, d, cfg["stake"])
                         return self.responder(200, {"ok": True})

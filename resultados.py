@@ -27,13 +27,19 @@ APELIDOS = {"utd": "united", "qpr": "queens park rangers", "wolves": "wolverhamp
 _paginas = {}  # endereco -> (hora, conteudo): varias entradas do mesmo jogo fazem uma consulta so
 
 
+_pedindo = {}  # endereco -> trava: o app e o bot, juntos, fazem um pedido so
+
+
 def _pagina(url):
-    hora, dados = _paginas.get(url, (0, None))
-    if time.time() - hora > GUARDA:
-        dados = baixar(url)
-        for k in [k for k, v in list(_paginas.items()) if time.time() - v[0] > GUARDA]:
-            _paginas.pop(k, None)  # o app tambem le daqui, em outra thread
-        _paginas[url] = (time.time(), dados)
+    with _pedindo.setdefault(url, threading.Lock()):
+        hora, dados = _paginas.get(url, (0, None))
+        if time.time() - hora > GUARDA:
+            dados = baixar(url)
+            for k in [k for k, v in list(_paginas.items()) if time.time() - v[0] > GUARDA]:
+                _paginas.pop(k, None)
+                if k != url:
+                    _pedindo.pop(k, None)
+            _paginas[url] = (time.time(), dados)
     return dados
 
 
