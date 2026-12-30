@@ -507,6 +507,28 @@ class Fluxo(unittest.TestCase):
             bot.conferir(self.db, self.tg)
         self.assertEqual(len(self.tg.msgs), 2)  # so uma vez
 
+    def test_depois_de_perguntar_continua_tentando(self):
+        ini = (bot.agora() - timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for i, jogo in ((1, "A vs. B"), (2, "C vs. D")):
+            self.db.execute("INSERT INTO apostas(id,chave,criada,inicio,jogo,esporte,pernas,casas,odd,selo,rec,stake,msg,texto,botoes) "
+                            "VALUES(?,?,?,?,?,66,'[]','BR365',1.5,'Golden Boost','cheia',50,?,'X','[]')", (i, f"9:{i}", ini, ini, jogo, 50 + i))
+        bot.gravar(self.db, "chat", 7)
+        bot.gravar(self.db, "dono", 9)
+        res = {1: None, 2: None}
+        como = lambda: [tuple(x) for x in self.db.execute("SELECT status, perguntada FROM apostas ORDER BY id")]
+        with mock.patch.object(r, "apurar", lambda a: res[a["id"]]), mock.patch.object(r, "situacao", lambda *a: None):
+            bot.conferir(self.db, self.tg)
+            bot.conferir(self.db, self.tg)
+            self.assertEqual((como(), len(self.tg.msgs)), ([("pendente", 1)] * 2, 2))  # pergunta uma vez so
+            res[1] = "red"  # a fonte mostrou mais tarde
+            bot.conferir(self.db, self.tg)
+            self.assertEqual(como(), [("red", 0), ("pendente", 1)])
+            bot.atender(self.db, self.tg, {"callback_query": {"id": "1", "data": "anulada:2", "from": {"id": 9}, "message": {"message_id": 3, "chat": {"id": 9}}}})
+            res[2] = "green"
+            self.db.execute("UPDATE apostas SET fechada=?", (ini,))
+            bot.conferir(self.db, self.tg)
+            self.assertEqual(como()[1], ("anulada", 1))  # o que o dono respondeu fica
+
     def test_green_antes_do_fim(self):
         ini = (bot.agora() - timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
         for i, (criada, msg) in enumerate((("2026-12-28T17:33:48", None), (ini, 51)), 1):  # a 1 e do primeiro dia: saiu sem guardar o numero

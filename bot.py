@@ -592,11 +592,12 @@ VAR = 110  # segundos
 
 
 def conferir(db, tg):
-    """Entradas avisadas: desde o comeco do jogo, para o green ou red sair na hora em que se decide. As outras sao so estatistica."""
+    """Entradas avisadas: desde o comeco do jogo, para o green ou red sair na hora em que se decide. As outras sao so estatistica.
+    A que ja foi perguntada ao dono continua sendo tentada por 3 dias: a fonte as vezes mostra o resultado mais tarde."""
     antes = lambda **t: (agora() - timedelta(**t)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    for r in db.execute(f"""SELECT *, id IN (SELECT aposta FROM salvas) salva, {app.ENTRADA} enviada FROM apostas WHERE status='pendente' AND perguntada=0
+    for r in db.execute(f"""SELECT *, id IN (SELECT aposta FROM salvas) salva, {app.ENTRADA} enviada FROM apostas WHERE status='pendente' AND (perguntada=0 OR inicio>?)
                             AND inicio<CASE WHEN {app.ENTRADA} OR id IN (SELECT aposta FROM salvas) THEN ? ELSE ? END""",
-                        (antes(minutes=1), antes(hours=2, minutes=30))).fetchall():
+                        (antes(days=3), antes(minutes=1), antes(hours=2, minutes=30))).fetchall():
         a = dict(r, pernas=json.loads(r["pernas"]))
         try:
             res = resultados.apurar(a)
@@ -613,8 +614,10 @@ def conferir(db, tg):
                 continue
         _quase.pop(r["id"], None)
         if res in EMOJI:
-            db.execute("UPDATE apostas SET antecipada=? WHERE id=?", (int(cedo), r["id"]))
+            db.execute("UPDATE apostas SET antecipada=?, perguntada=0 WHERE id=?", (int(cedo), r["id"]))
             fechar(db, r["id"], str(res))
+        elif r["perguntada"]:
+            continue  # ja perguntou: so espera a resposta ou a fonte
         elif espera > timedelta(hours=12) or (res is None and espera > timedelta(hours=4)):
             if r["rec"] == "promo" or not (r["enviada"] or r["salva"]):  # ninguem viu: e so estatistica
                 fechar(db, r["id"], "sem_resultado")
@@ -940,6 +943,7 @@ def atender(db, tg, u, membro=lambda quem: False):
         if acao in EMOJI and id_.isdigit():
             irmas = db.execute(f"SELECT id FROM apostas WHERE perguntada=1 AND status='pendente' AND {MESMA}", (int(id_),)).fetchall()
             for i in {int(id_), *(x["id"] for x in irmas)}:
+                db.execute("UPDATE apostas SET perguntada=1 WHERE id=?", (i,))  # a resposta do dono nao e revista
                 fechar(db, i, acao)
             tg("editMessageText", chat_id=onde, message_id=msg["message_id"], text=f"{msg.get('text', '')}\n\n{EMOJI[acao]} {NOME[acao]}")
         elif acao == "salvar" and id_.isdigit():
