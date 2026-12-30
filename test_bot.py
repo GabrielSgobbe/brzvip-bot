@@ -155,8 +155,8 @@ class Resultados(unittest.TestCase):
         self.assertEqual(r.titulo_perna({"mercado": ast, "escolha": menos}), ("Caleb Wilson", "-1,5 1º quarto - assistências"))
 
     def test_quanto_falta(self):
-        self.assertEqual([bot.faltam(r.bateu(v, r.linha(e))) for v, e in ((19, "mais 24,5"), (24, "mais 24,5"), (25, "mais 24,5"), (5, "mais 5"), (0, "menos 0,5"))], [6, 1, None, 1, None])
-        self.assertIsNone(bot.faltam(None))
+        self.assertEqual([r.faltam(r.bateu(v, r.linha(e))) for v, e in ((19, "mais 24,5"), (24, "mais 24,5"), (25, "mais 24,5"), (5, "mais 5"), (0, "menos 0,5"))], [6, 1, None, 1, None])
+        self.assertIsNone(r.faltam(None))
 
     def test_gols_por_tempo(self):
         def p(m, e, casa=(1, 0), fora=(0, 2), nome="STATUS_FULL_TIME"):
@@ -917,6 +917,39 @@ class MiniApp(unittest.TestCase):
         for ruim in ({"stake": -1}, {"stake": None}, {"odd": 1}, {"status": "x"}, {"inicio": "x"}, {"jogo": " "}, {"id": "1"}):
             self.assertEqual(g(**dict(m, **ruim))[0], 400, ruim)
         self.assertEqual(len(g(acao="apagar", tipo="manual", id=i)[1]["apostas"]), 1)
+
+    def test_ao_vivo(self):
+        ps = [{"mercado": "Pontos", "escolha": "Austin Reaves (LAL) mais 24,5"}]
+        db = self.banco()
+        self.addCleanup(db.close)
+        hora = lambda **t: (bot.agora() + timedelta(**t)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for i, quando in ((1, hora(hours=-1)), (2, hora(hours=3)), (3, hora(days=-2)), (4, hora(hours=-1))):
+            db.execute("INSERT OR REPLACE INTO apostas(id,chave,criada,inicio,jogo,esporte,pernas,casas,odd,rec,stake,msg) VALUES(?,?,?,?,?,67,?,'BR365',1.5,'cheia',50,1)",
+                       (i, str(i), quando, quando, "ABCD"[i - 1] + " vs. Z", json.dumps(ps)))
+        db.executemany("INSERT INTO salvas(usuario,aposta) VALUES(?,?)", [(3, 1), (3, 2), (3, 3), (4, 4)])
+        db.commit()
+        ver = lambda quem=3: json.loads(self.pedir("/api/aovivo", init=assinar(quem))[1])["jogos"]
+        chamadas = []
+
+        def situacao(jogo, inicio, esporte, apostas):
+            chamadas.append(jogo)
+            return {"fase": "vivo", "tempo": "3º quarto", "relogio": "4:10", "times": [["A", "70", None], ["Z", "66", None]],
+                    "pernas": [[r.bateu(19, r.linha(p["escolha"])) for p in x] for x in apostas]}
+        app._jogos.clear()
+        self.addCleanup(app._jogos.clear)
+        with mock.patch.object(r, "situacao", situacao):
+            js = ver()
+            self.assertEqual([(j["jogo"], j["fase"]) for j in js], [("A x Z", "vivo"), ("B x Z", "antes")])  # o de outra pessoa e o antigo ficam fora
+            p = js[0]["apostas"][0]["pernas"][0]
+            self.assertEqual((js[0]["tempo"], js[0]["times"], p["titulo"], p["feito"], p["falta"], p["estado"]),
+                             ("3º quarto · 4:10", [["A", "70"], ["Z", "66"]], "Austin Reaves", 19, 6, None))
+            ver()
+            self.assertEqual(chamadas, ["A vs. Z"])  # abrir de novo logo depois nao pergunta outra vez para a fonte
+            self.assertEqual([j["jogo"] for j in ver(4)], ["D x Z"])
+        app._jogos.clear()
+        with mock.patch.object(r, "situacao", side_effect=OSError), self.assertLogs("bot", "WARNING"):
+            self.assertEqual([(j["jogo"], j["fase"]) for j in ver()], [("A x Z", "sem"), ("B x Z", "antes")])  # fonte fora do ar: a aposta continua na tela
+        self.assertEqual(self.pedir("/api/aovivo", init=assinar(99))[0], 403)
 
     def test_banca(self):
         def g(acao, quem=3, **d):

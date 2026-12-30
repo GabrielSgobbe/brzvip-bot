@@ -25,6 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl
 
+import resultados
 import valor
 
 PASTA = Path(__file__).resolve().parent
@@ -286,6 +287,60 @@ def dados(db, quem, cfg):
             "grupo": [dict(aposta(r), salva=bool(r["salva"])) for r in grupo]}
 
 
+# ---------- ao vivo: as apostas da pessoa, com o jogo rolando ----------
+
+_jogos, _vez = {}, threading.Lock()  # (jogo, inicio, esporte, pernas) -> (vale ate, situacao): varias pessoas olhando fazem uma consulta so
+
+
+def _situacao(jogo, inicio, esporte, pernas):
+    k = jogo, inicio, esporte, pernas
+    guardada = lambda: _jogos.get(k, (0, None))
+    if time.time() > guardada()[0] and _vez.acquire(timeout=8):  # fonte lenta: mostra a ultima que deu certo
+        try:
+            if time.time() > guardada()[0]:
+                try:
+                    sit = resultados.situacao(jogo, inicio, esporte, [json.loads(pernas)])
+                except Exception as e:
+                    log.warning("ao vivo falhou: %r", e)
+                    sit = guardada()[1]
+                for velha in [x for x, v in list(_jogos.items()) if time.time() - v[0] > 3600]:
+                    _jogos.pop(velha, None)
+                _jogos[k] = (time.time() + (120 if sit and sit["fase"] == "final" else 12), sit)
+        finally:
+            _vez.release()
+    return guardada()[1]
+
+
+def _perna(p, f, final):
+    titulo, detalhe = resultados.titulo_perna(p)
+    decidida = f is not None and (final or getattr(f, "certo", False))
+    return {"titulo": titulo, "detalhe": detalhe, "estado": str(f) if decidida else None, "falta": None if final else resultados.faltam(f),
+            **{c: getattr(f, c, None) for c in ("feito", "linha", "lado", "nota")}}
+
+
+def ao_vivo(db, quem, cfg):
+    """Jogos das apostas salvas da pessoa: os que comecaram ha ate 6 horas e os que comecam nas proximas 24."""
+    agora, jogos = datetime.now(timezone.utc), {}
+    crus = {r["id"]: r for r in db.execute("SELECT a.id, a.jogo, a.inicio, a.esporte, a.pernas FROM salvas s JOIN apostas a ON a.id=s.aposta WHERE s.usuario=?", (quem,))}
+    for a in minhas(db, quem, cfg["stake"]):
+        if a["tipo"] != "grupo":
+            continue  # lancada a mao: so tem texto, nao da para achar o jogo
+        r = crus[a["id"]]
+        passou = agora - datetime.fromisoformat(r["inicio"].replace("Z", "+00:00"))
+        if not timedelta(hours=-24) <= passou <= timedelta(hours=6):
+            continue
+        sit = _situacao(r["jogo"], r["inicio"], r["esporte"], r["pernas"]) if passou >= timedelta(0) else None
+        pernas = json.loads(r["pernas"])
+        j = jogos.setdefault((r["jogo"], r["inicio"]), {"jogo": a["jogo"], "inicio": a["inicio"], "fase": "sem" if passou >= timedelta(0) else "antes",
+                                                        "tempo": "", "times": None, "apostas": []})
+        if sit:
+            j.update(fase=sit["fase"], tempo=" · ".join(filter(None, (sit["tempo"], sit.get("relogio")))), times=[t[:2] for t in sit["times"]])
+        j["apostas"].append({**{c: a[c] for c in ("id", "tipo", "odd", "stake", "status", "casas")},
+                             "pernas": [_perna(p, f, bool(sit) and sit["fase"] == "final") for p, f in zip(pernas, sit["pernas"][0] if sit else [None] * len(pernas))]})
+    ordem = {"vivo": 0, "sem": 1, "antes": 2, "final": 3}
+    return {"jogos": sorted(jogos.values(), key=lambda j: (ordem[j["fase"]], j["inicio"]))}
+
+
 @functools.lru_cache(400)
 def _foto(linha, pequena):
     import cartao  # so precisa do Pillow quando mostra a imagem
@@ -492,6 +547,10 @@ def criar_servidor(banco, token, cfg, membro, porta=PORTA):
                 if (u := self.quem()) is not None:
                     with closing(banco()) as db:
                         self.responder(200, dados(db, u, cfg))
+            elif caminho == "/api/aovivo":
+                if (u := self.quem()) is not None:
+                    with closing(banco()) as db:
+                        self.responder(200, ao_vivo(db, u, cfg))
             elif caminho == "/api/grupo":
                 if (u := self.da_extensao()) is not None:  # uso pessoal: so o codigo do dono, nunca o de um cliente
                     with closing(banco()) as db:

@@ -69,6 +69,17 @@ h2 small{color:var(--suave);font-weight:400;font-size:13px}
 .bilhete{display:block;width:100%;border-radius:14px;margin-top:12px}
 #zoom{padding:14px 14px calc(14px + env(safe-area-inset-bottom));margin:auto;width:calc(100% - 20px);border-radius:20px}
 #zoom img{display:block;width:100%;max-height:72vh;object-fit:contain;border-radius:14px}
+.jogo h2{margin-bottom:4px}
+.jogo .vivo{color:var(--ruim);font-weight:700}
+.placar{display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;margin:6px 0 4px}
+.placar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.apv{display:block;width:100%;text-align:left;border-top:1px solid var(--borda);padding:12px 0 0;margin-top:12px}
+.apv .topo{display:flex;justify-content:space-between;gap:10px;color:var(--suave);font-size:13px}
+.perna{display:grid;grid-template-columns:1fr auto;gap:0 12px;margin-top:8px}
+.perna em{font-style:normal;color:var(--suave);font-size:13px}
+.perna .dir{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.barra{grid-column:1/-1;height:5px;background:var(--borda);margin-top:6px}
+.barra i{display:block;height:100%;background:var(--bom)}
 .vazio{color:var(--suave);text-align:center;padding:18px 8px}
 .rola{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
@@ -77,7 +88,7 @@ th,td{padding:9px 5px;text-align:right;white-space:nowrap;border-top:1px solid v
 th:first-child,td:first-child{text-align:left}
 thead th{border:0}
 nav{position:fixed;z-index:2;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));max-width:560px;margin:auto;display:flex;align-items:center;background:var(--painel);border:1px solid var(--borda);border-radius:20px;box-shadow:0 6px 18px #0008;padding:6px}
-nav button{flex:1;min-width:0;min-height:48px;display:grid;place-items:center;font-size:12px;font-weight:600;color:var(--suave)}
+nav button{flex:1;min-width:0;min-height:48px;display:grid;place-items:center;font-size:11.5px;font-weight:600;color:var(--suave)}
 nav [aria-current]{color:var(--marca)}
 nav .mais{flex:0 0 50px;height:50px;border-radius:14px;background:var(--metal);color:var(--sobre)}
 main,header{max-width:560px;margin-inline:auto}
@@ -101,9 +112,10 @@ input{display:block;width:100%;margin-top:6px;background:var(--fundo);border:1px
 <main id="tela"><p class="vazio">Carregando…</p></main>
 <nav aria-label="Navegação">
 <button data-ir="inicio"><svg class="i" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/></svg>Início</button>
+<button data-ir="vivo"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2"/></svg>Ao vivo</button>
 <button data-ir="apostas"><svg class="i" viewBox="0 0 24 24"><path d="M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4zM14 6v12"/></svg>Apostas</button>
 <button class="mais" data-nova aria-label="Lançar aposta"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
-<button data-ir="numeros"><svg class="i" viewBox="0 0 24 24"><path d="M4 4v16h16M9 16v-4M13 16V8M17 16v-6"/></svg>Estatísticas</button>
+<button data-ir="numeros"><svg class="i" viewBox="0 0 24 24"><path d="M4 4v16h16M9 16v-4M13 16V8M17 16v-6"/></svg>Números</button>
 <button data-ir="perfil"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-5 4-7 8-7s8 2 8 7"/></svg>Perfil</button>
 </nav>
 <dialog id="folha"></dialog>
@@ -114,7 +126,7 @@ const tg = window.Telegram && Telegram.WebApp, $ = s => document.querySelector(s
 const NOMES = {pendente: 'Pendente', green: 'Green', red: 'Red', anulada: 'Devolvida'};
 const MARCA = {pendente: '⏳', green: '✅', red: '❌', anulada: '🔄'};
 const CORES = {green: 'var(--bom)', red: 'var(--ruim)', anulada: 'var(--neutro)', pendente: 'var(--marca)'};
-let D = null, tela = 'inicio', periodo = 'tudo', casa = '', status = '', form = null, diaG = null;
+let D = null, tela = 'inicio', periodo = 'tudo', casa = '', status = '', form = null, diaG = null, V = null;
 
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const n2 = v => v.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -267,7 +279,32 @@ function tabela(titulo, grupos) {
   return `<section class="card"><h2>${titulo}</h2><div class="rola"><table><thead><tr><th></th><th>Qtd</th><th>Lucro</th><th>ROI</th><th>Acerto</th></tr></thead><tbody>${grupos.filter(g => g[1].length).map(([n, l]) => { const c = contas(l);
     return `<tr><td>${esc(n)}</td><td>${l.length}</td><td class="${cor(c.lucro)}">${sinal(c.lucro)}</td><td>${pct(c.roi, 1)}</td><td>${pct(c.acerto)}</td></tr>`; }).join('') || '<tr><td colspan="5">Sem apostas neste período</td></tr>'}</tbody></table></div></section>`;
 }
+// ---------- ao vivo ----------
+const num = v => v.toLocaleString('pt-BR');
+function pernaViva(p, fase) {
+  const conta = p.feito === null ? '' : p.lado === 'mais' ? `${num(p.feito)} de ${Math.floor(p.linha) + 1}` : p.lado === 'menos' ? `${num(p.feito)} (limite ${num(p.linha)})` : num(p.feito);
+  const aviso = p.estado ? `${MARCA[p.estado] || ''} ${p.nota ? esc(p.nota) : NOMES[p.estado] || ''}` : fase === 'antes' ? '' : p.falta ? `${p.falta > 1 ? 'faltam' : 'falta'} ${num(p.falta)}` : 'em jogo';
+  return `<span class="perna"><b>${esc(p.titulo)}</b><span class="dir">${conta}</span><em>${esc(p.detalhe)}</em><em class="dir">${aviso}</em>${p.falta && !p.estado ? `<span class="barra"><i style="width:${100 * p.feito / (p.feito + p.falta)}%"></i></span>` : ''}</span>`;
+}
+function jogoVivo(j) {
+  const fase = j.fase === 'vivo' ? `<small class="vivo">● ${esc(j.tempo || 'Ao vivo')}</small>` : `<small>${{antes: hora(j.inicio), final: 'Encerrado', sem: 'Sem placar agora'}[j.fase]}</small>`;
+  return `<section class="card jogo"><h2><span>${j.times ? '' : esc(j.jogo)}</span>${fase}</h2>${j.times ? `<div class="placar">${j.times.map(t => `<span>${esc(t[0])}</span><span>${esc(t[1] ?? '–')}</span>`).join('')}</div>` : ''}${j.apostas.map(a =>
+    `<button class="apv" data-editar="${a.tipo}:${a.id}"><span class="topo"><span>${rs(a.stake)} @ ${n2(a.odd)} · ${esc(a.casas)}</span>${a.status === 'pendente' ? `<span>${j.fase === 'final' ? 'Conferindo' : 'Paga ' + rs(a.stake * a.odd)}</span>` : `<b class="${cor(lucro(a))}">${MARCA[a.status] || ''} ${NOMES[a.status] || 'Sem resultado'}${lucro(a) ? ' ' + sinal(lucro(a)) : ''}</b>`}</span>${a.pernas.map(p => pernaViva(p, j.fase)).join('')}</button>`).join('')}</section>`;
+}
+async function verVivo() {  // uma volta por vez, so com a tela aberta
+  clearTimeout(verVivo.t); if (tela !== 'vivo' || document.hidden) return;
+  const n = verVivo.n = (verVivo.n || 0) + 1;
+  try { const v = await pedir('aovivo'); if (n !== verVivo.n) return; V = {jogos: v.jogos, hora: new Date()}; } catch (e) { if (n !== verVivo.n) return; V = {...V, erro: e.message}; }
+  if (tela === 'vivo') { const y = scrollY; pintar(); scrollTo(0, y); verVivo.t = setTimeout(verVivo, 15000); }
+}
 const TELAS = {
+  vivo() {
+    if (!V) return '<p class="vazio">Buscando seus jogos…</p>';
+    const l = V.jogos || [], ab = l.flatMap(j => j.apostas).filter(a => a.status === 'pendente'), grupo = (t, f) => { const g = l.filter(j => f.includes(j.fase)); return g.length ? `<h2 style="margin:18px 2px 10px">${t} <small>${g.length}</small></h2>` + g.map(jogoVivo).join('') : ''; };
+    return `<p class="rot" style="margin:0 2px 12px" role="status">${V.erro ? '⚠️ ' + esc(V.erro) : 'Atualiza sozinho a cada 15 segundos · ' + V.hora.toLocaleTimeString('pt-BR')}</p>` +
+      (ab.length ? `<div class="dupla">${bloco('Em aberto', rs(ab.reduce((t, a) => t + a.stake, 0)))}${bloco('Se todas baterem', rs(ab.reduce((t, a) => t + a.stake * a.odd, 0)), 'bom')}</div>` : '') +
+      (l.length || V.erro ? grupo('Jogos agora', ['vivo', 'sem']) + grupo('Ainda vão começar', ['antes']) + grupo('Terminaram', ['final'])
+        : '<p class="vazio">Nenhuma aposta sua com jogo agora ou nas próximas 24 horas. Salve uma entrada do grupo e ela aparece aqui.</p><button class="lancar" data-ir="salvar">Ver entradas do grupo</button>'); },
   inicio() { const l = filtradas(), c = contas(l);
     return minhaBanca() + filtros() + `<section class="card"><div class="rot">Lucro total</div><div class="grande ${cor(c.lucro)}">${sinal(c.lucro)}</div>${grafico(l)}</section>
 <div class="dupla">${bloco('ROI', pct(c.roi, 1), cor(c.roi || 0))}${bloco('Acerto', pct(c.acerto))}${bloco('Apostado (fechadas)', rs(c.apostado))}${bloco('Apostas', l.length)}</div>
@@ -283,7 +320,7 @@ const TELAS = {
   salvar() { diaG = 'salvar'; return entradas(400); },
   perfil() { const c = contas(D.apostas);
     return `<div class="card"><div class="num">${esc(nome(1))}</div><div class="rot">Grupo VIP · ${esc(D.nome)}</div></div><div class="dupla">${bloco('Apostas salvas', D.apostas.length)}${bloco('Lucro geral', sinal(c.lucro), cor(c.lucro))}</div>${meusClientes()}
-<section class="card" style="display:grid;gap:10px"><h2 style="margin:0">Como funciona</h2><p>Tocou em <b>Apostar</b>, a casa abre com o bilhete e a aposta <b>já fica salva</b> aqui. Se desistir, abra a aposta e toque em Apagar.</p><p>Já tinha apostado? <b>Salvar</b> guarda com um toque. Para mudar valor ou odd, toque na aposta. Se apostou outro valor ou pegou outra odd, ajuste antes.</p><p>Apostou por fora? Toque no <b>+</b>. Depois do jogo, abra a aposta e marque o resultado.</p><p>Nas entradas do grupo o bot confere o resultado sozinho, e você pode corrigir se precisar.</p><p>O lucro conta no <b>dia do jogo</b>. Só você vê suas apostas.</p></section>`; }
+<section class="card" style="display:grid;gap:10px"><h2 style="margin:0">Como funciona</h2><p>Tocou em <b>Apostar</b>, a casa abre com o bilhete e a aposta <b>já fica salva</b> aqui. Se desistir, abra a aposta e toque em Apagar.</p><p>Já tinha apostado? <b>Salvar</b> guarda com um toque. Para mudar valor ou odd, toque na aposta. Se apostou outro valor ou pegou outra odd, ajuste antes.</p><p>Em <b>Ao vivo</b> você acompanha o placar e quanto falta nas entradas do grupo que salvou. As lançadas no + não aparecem lá.</p><p>Apostou por fora? Toque no <b>+</b>. Depois do jogo, abra a aposta e marque o resultado.</p><p>Nas entradas do grupo o bot confere o resultado sozinho, e você pode corrigir se precisar.</p><p>O lucro conta no <b>dia do jogo</b>. Só você vê suas apostas.</p></section>`; }
 };
 function nome(inteiro) { const u = tg?.initDataUnsafe?.user || {}; return inteiro ? [u.first_name, u.last_name].filter(Boolean).join(' ') : u.first_name || ''; }
 function pintar() {
@@ -379,7 +416,7 @@ async function enviar(botao, caminho, corpo, ok) {
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !D) return; const d = b.dataset;
-  if ('ir' in d) { tela = d.ir; status = ''; pintar(); scrollTo(0, 0); }
+  if ('ir' in d) { tela = d.ir; status = ''; pintar(); scrollTo(0, 0); verVivo(); }
   else if ('periodo' in d) { periodo = d.periodo; pintar(); }
   else if ('casa' in d) { casa = d.casa; pintar(); }
   else if ('status' in d) { status = d.status; pintar(); }
@@ -437,7 +474,7 @@ try {
   const fundo = getComputedStyle(document.documentElement).getPropertyValue('--fundo').trim();
   tg.ready(); tg.expand(); tg.setHeaderColor(fundo); tg.setBackgroundColor(fundo); tg.BackButton.onClick(fechar);
 } catch {}
-document.addEventListener('visibilitychange', () => { if (!document.hidden && D && !$('#folha').open) api('dados').then(pintar).catch(() => {}); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && D && !$('#folha').open) api('dados').then(() => { pintar(); verVivo(); }).catch(() => {}); });
 carregar();
 </script>
 </body>

@@ -31,8 +31,8 @@ def _pagina(url):
     hora, dados = _paginas.get(url, (0, None))
     if time.time() - hora > GUARDA:
         dados = baixar(url)
-        for k in [k for k, v in _paginas.items() if time.time() - v[0] > GUARDA]:
-            del _paginas[k]
+        for k in [k for k, v in list(_paginas.items()) if time.time() - v[0] > GUARDA]:
+            _paginas.pop(k, None)  # o app tambem le daqui, em outra thread
         _paginas[url] = (time.time(), dados)
     return dados
 
@@ -202,6 +202,13 @@ def bateu(valor, lin, gol=False):
     res = Res("anulada" if valor == n else "green" if (valor > n) == (lado == "mais") else "red")
     res.feito, res.linha, res.lado, res.certo, res.gol = valor, n, lado, valor > n, gol  # os numeros so sobem
     return res
+
+
+def faltam(f):
+    """Quanto falta para a aposta de 'mais' bater. None quando nao se aplica ou ja bateu."""
+    if getattr(f, "lado", None) != "mais" or f.feito is None or f.feito > f.linha:
+        return None
+    return int(f.linha) + 1 - f.feito
 
 
 def _nao_jogou(foto):

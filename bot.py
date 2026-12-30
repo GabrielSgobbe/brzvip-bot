@@ -448,13 +448,6 @@ def linhas_resultado(r):
             f"💵 {html.escape(r['casas'])} · odd {br(r['odd'])}{ganho}")
 
 
-def faltam(f):
-    """Quanto falta para a aposta de 'mais' bater. None quando nao se aplica ou ja bateu."""
-    if getattr(f, "lado", None) != "mais" or f.feito is None or f.feito > f.linha:
-        return None
-    return int(f.linha) + 1 - f.feito
-
-
 def dados_do_cartao(rs, sit):
     """O que o cartao do jogo mostra. Tambem serve para saber se algo mudou desde a ultima edicao."""
     times = sit["times"] if sit else [[n, None, None] for n in re.split(r"\s+vs\.?\s+", rs[0]["jogo"])][:2]
@@ -473,7 +466,7 @@ def dados_do_cartao(rs, sit):
                        "foto": next((f.foto for f in feitas if getattr(f, "foto", None)), None),
                        "escudo": citados[0][2] if len(citados) == 1 else None,
                        "pernas": [{"texto": f"{n[0]} · {n[1]}", "res": f if r["status"] != "pendente" or getattr(f, "certo", False) else None, "feito": getattr(f, "feito", None),
-                                   "linha": getattr(f, "linha", None), "falta": faltam(f) if r["status"] == "pendente" and sit and sit["fase"] == "vivo" else None, "nota": getattr(f, "nota", None) if r["status"] != "pendente" else None}
+                                   "linha": getattr(f, "linha", None), "falta": resultados.faltam(f) if r["status"] == "pendente" and sit and sit["fase"] == "vivo" else None, "nota": getattr(f, "nota", None) if r["status"] != "pendente" else None}
                                   for n, f in zip(nomes, feitas)]})
     return {"fase": sit["fase"] if sit else "final", "tempo": sit["tempo"] if sit else "", "relogio": sit.get("relogio") if sit else None, "times": times, "linhas": linhas,
             "nome": CFG["nome"], "data": f"{quando(rs[0]['inicio']).astimezone():%d/%m}"}
