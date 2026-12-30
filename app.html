@@ -127,7 +127,7 @@ const tg = window.Telegram && Telegram.WebApp, $ = s => document.querySelector(s
 const NOMES = {pendente: 'Pendente', green: 'Green', red: 'Red', anulada: 'Devolvida'};
 const MARCA = {pendente: '⏳', green: '✅', red: '❌', anulada: '🔄'};
 const CORES = {green: 'var(--bom)', red: 'var(--ruim)', anulada: 'var(--neutro)', pendente: 'var(--marca)'};
-let D = null, tela = 'inicio', periodo = 'tudo', casa = '', status = '', form = null, diaG = null, V = null;
+let D = null, tela = 'inicio', periodo = 'tudo', casa = '', status = '', form = null, diaG = null, V = null, naTela = false;
 
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const n2 = v => v.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -194,7 +194,7 @@ function minhaBanca() {
   const s = Object.entries(D.banca.saldos), aberto = s.reduce((t, x) => t + emAberto(x[0]), 0), n = semCasa().length;
   return `<section class="card"><h2>Minha banca <small>saldo estimado</small></h2><div class="rot">Saldo total</div><div class="grande">${rs(s.reduce((t, x) => t + x[1], 0))}</div>
 <div class="rot">${s.length ? (aberto ? `+ ${rs(aberto)} em apostas abertas` : 'Toque em uma casa para corrigir o saldo') : 'Toque em uma casa e informe seu saldo. Não precisa de senha.'}</div>${n ? `<button class="lancar" data-semcasa style="margin:12px 0 0">Falta dizer a casa em ${n} ${n > 1 ? 'apostas' : 'aposta'}</button>` : ''}</section>
-<div class="dupla">${D.casas.map(quadroCasa).join('')}</div><button class="lancar" data-extensao>${D.banca.extensao ? '🔗 Saldo automático ligado' : '🔗 Ligar saldo automático'}</button>`;
+<div class="dupla">${D.casas.map(quadroCasa).join('')}</div><button class="lancar" data-extensao>${D.banca.extensao ? '🔗 Saldo automático ligado' : '🔗 Ligar saldo automático'}</button>${D.clientes ? `<button class="lancar" data-ligarapostas>${D.apostasLigadas ? '📡 Apostas automáticas ligadas' : '📡 Ligar apostas automáticas'}</button>` : ''}`;
 }
 // ---------- clientes da banca: so o dono do grupo ve ----------
 const SITUACAO = {convite: 'Convite não usado', ativo: 'Ativo', vencido: 'Vencido'};
@@ -228,10 +228,17 @@ function abrirExtensao() {
 <p id="erro" role="alert"></p><div class="acoes" style="margin-top:4px"><button class="pri" data-gerar>${l ? 'Gerar código novo' : 'Gerar meu código'}</button>${l ? '<button class="sec ruim" data-desligar>Desligar extensão</button>' : ''}<button class="sec" data-fechar>Fechar</button></div>`;
   $('#folha').showModal(); $('#folha').scrollTop = 0; tg?.BackButton?.show();
 }
+function abrirApostas() {  // so o dono: a extensao Minhas apostas, do computador
+  form = {tipo: 'extensao', apostas: true};
+  $('#folha').innerHTML = `<h3>Apostas automáticas</h3><p style="margin-top:10px">Tudo que você aposta nas casas aparece aqui sozinho, enquanto o navegador do computador estiver aberto e logado.</p>
+<p class="rot" style="margin-top:10px">Abra este app no Telegram do computador, gere o código e cole na extensão Minhas apostas, em Casas. É uma vez só, e não desliga o saldo automático.</p><div id="codigo"></div>
+<p id="erro" role="alert"></p><div class="acoes" style="margin-top:4px"><button class="pri" data-gerar>${D.apostasLigadas ? 'Gerar código novo' : 'Gerar meu código'}</button><button class="sec" data-fechar>Fechar</button></div>`;
+  $('#folha').showModal(); $('#folha').scrollTop = 0; tg?.BackButton?.show();
+}
 async function gerarCodigo(b) {
   b.disabled = true; $('#erro').textContent = '';
   try {
-    const {codigo} = await pedir('extensao', {}); D.banca.extensao = true;
+    const {codigo} = await pedir('extensao', {apostas: !!form.apostas}); if (form.apostas) D.apostasLigadas = true; else D.banca.extensao = true;
     $('#codigo').innerHTML = `<label>Seu código<input id="fcodigo" readonly value="${esc(codigo)}"></label><p class="rot" style="margin-top:8px">Cole na extensão. Não mande para ninguém. Um código novo cancela o anterior.</p><div class="acoes"><button class="lancar" data-copiar style="margin:0">Copiar código</button></div>`;
     b.textContent = 'Gerar código novo';
   } catch (e) { $('#erro').textContent = e.message; }
@@ -280,6 +287,14 @@ function tabela(titulo, grupos) {
   return `<section class="card"><h2>${titulo}</h2><div class="rola"><table><thead><tr><th></th><th>Qtd</th><th>Lucro</th><th>ROI</th><th>Acerto</th></tr></thead><tbody>${grupos.filter(g => g[1].length).map(([n, l]) => { const c = contas(l);
     return `<tr><td>${esc(n)}</td><td>${l.length}</td><td class="${cor(c.lucro)}">${sinal(c.lucro)}</td><td>${pct(c.roi, 1)}</td><td>${pct(c.acerto)}</td></tr>`; }).join('') || '<tr><td colspan="5">Sem apostas neste período</td></tr>'}</tbody></table></div></section>`;
 }
+// ---------- icone na tela inicial do celular (Telegram de 2024 em diante) ----------
+const botaoTela = () => naTela ? '<button class="lancar" data-natela>📱 Colocar o app na tela inicial do celular</button>' : '';
+try {
+  if (tg.isVersionAtLeast('8.0')) {
+    tg.checkHomeScreenStatus(s => { naTela = s === 'missed' || s === 'unknown'; if (D && !$('#folha').open) { const y = scrollY; pintar(); scrollTo(0, y); } });
+    tg.onEvent('homeScreenAdded', () => { naTela = false; pintar(); avisar('✅ Está na tela inicial'); });
+  }
+} catch {}
 // ---------- ao vivo ----------
 const num = v => v.toLocaleString('pt-BR');
 function pernaViva(p, fase) {
@@ -300,14 +315,14 @@ async function verVivo() {  // uma volta por vez, so com a tela aberta
 }
 const TELAS = {
   vivo() {
-    if (!V) return '<p class="vazio">Buscando seus jogos…</p>';
+    if (!V) return botaoTela() + '<p class="vazio">Buscando seus jogos…</p>';
     const l = V.jogos || [], ab = [...new Map(l.flatMap(j => j.apostas).filter(a => a.status === 'pendente').map(a => [a.tipo + a.id, a])).values()], grupo = (t, f) => { const g = l.filter(j => f.includes(j.fase)); return g.length ? `<h2 style="margin:18px 2px 10px">${t} <small>${g.length}</small></h2>` + g.map(jogoVivo).join('') : ''; };
-    return `<p class="rot" style="margin:0 2px 12px" role="status">${V.erro ? '⚠️ ' + esc(V.erro) : 'Atualiza sozinho a cada 15 segundos · ' + V.hora.toLocaleTimeString('pt-BR') + (V.lidas ? '<br>Casas lidas ' + haQuanto(V.lidas) : '')}</p>` +
+    return botaoTela() + `<p class="rot" style="margin:0 2px 12px" role="status">${V.erro ? '⚠️ ' + esc(V.erro) : 'Atualiza sozinho a cada 15 segundos · ' + V.hora.toLocaleTimeString('pt-BR') + (V.lidas ? '<br>Casas lidas ' + haQuanto(V.lidas) : '')}</p>` +
       (ab.length ? `<div class="dupla">${bloco('Em aberto', rs(ab.reduce((t, a) => t + a.stake, 0)))}${bloco('Se todas baterem', rs(ab.reduce((t, a) => t + a.stake * a.odd, 0)), 'bom')}</div>` : '') +
       (l.length || V.erro ? grupo('Jogos agora', ['vivo', 'sem']) + grupo('Ainda vão começar', ['antes']) + grupo('Terminaram', ['final'])
         : '<p class="vazio">Nenhuma aposta sua em aberto ou com jogo nas últimas horas. Salve uma entrada do grupo e ela aparece aqui.</p><button class="lancar" data-ir="salvar">Ver entradas do grupo</button>'); },
   inicio() { const l = filtradas(), c = contas(l);
-    return minhaBanca() + filtros() + `<section class="card"><div class="rot">Lucro total</div><div class="grande ${cor(c.lucro)}">${sinal(c.lucro)}</div>${grafico(l)}</section>
+    return botaoTela() + minhaBanca() + filtros() + `<section class="card"><div class="rot">Lucro total</div><div class="grande ${cor(c.lucro)}">${sinal(c.lucro)}</div>${grafico(l)}</section>
 <div class="dupla">${bloco('ROI', pct(c.roi, 1), cor(c.roi || 0))}${bloco('Acerto', pct(c.acerto))}${bloco('Apostado (fechadas)', rs(c.apostado))}${bloco('Apostas', l.length)}</div>
 <section class="card"><h2>Distribuição</h2>${rosca(l)}</section>` + entradas(8); },
   apostas() { const l = filtradas();
@@ -440,6 +455,8 @@ document.addEventListener('click', e => {
   else if ('link' in d) { const s = valor($('#fstake').value), o = valor($('#fodd').value); fechar(); apostar({...form, ...(s > 0 && o > 1 ? {stake: s, odd: o, fixo: 1} : {})}, +d.link); }
   else if ('banca' in d) abrirBanca(d.banca);
   else if ('extensao' in d) abrirExtensao();
+  else if ('natela' in d) tg.addToHomeScreen();
+  else if ('ligarapostas' in d) abrirApostas();
   else if ('novocliente' in d) abrirCliente(null);
   else if ('cliente' in d) abrirCliente(+d.cliente);
   else if ('prazo' in d) { form.dias = +d.prazo; b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); }
@@ -472,7 +489,10 @@ async function carregar() {
   const inicio = tg?.initDataUnsafe?.start_param || '', ap = !carregar.feito && /^a(\d+)-(\w+)$/.exec(inicio), pedido = ap && bilhete(ap[1], ap[2]);
   if (pedido) pedido.catch(() => {});  // o erro aparece na tela do bilhete
   const cv = !carregar.feito && /^c([\w-]{20,64})$/.exec(inicio);
-  try { await api('dados'); pintar(); const s = /^s(\d+)$/.exec(inicio);
+  try { await api('dados');
+    const rolando = a => a.status === 'pendente' && a.tipo !== 'manual' && Date.now() - new Date(a.inicio) > 0 && Date.now() - new Date(a.inicio) < 4 * 36e5;
+    if (!inicio && !carregar.feito && tela === 'inicio' && D.apostas.some(rolando)) tela = 'vivo';  // tem jogo seu rolando: abre direto nele
+    pintar(); verVivo(); const s = /^s(\d+)$/.exec(inicio);
     if (ap) { carregar.feito = 1; const a = D.grupo.find(x => x.id == ap[1]); if (a) montar(a, ap[2], pedido); else avisar('Essa entrada não está mais na lista'); }
     if (cv) { carregar.feito = 1; try { await api('convite', {codigo: cv[1]}); pintar(); avisar('✅ Banca liberada'); } catch (e) { if (!D.temBanca || D.clientes) avisar(e.message); } }
     if (s && !carregar.feito) { carregar.feito = 1; if (await salvarJa(+s[1])) abrirEntrada(+s[1]); } }

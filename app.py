@@ -59,6 +59,7 @@ def preparar(db):
     db.execute("""CREATE TABLE IF NOT EXISTS lidas(usuario INT, chave TEXT, casa TEXT, criada TEXT, situacao TEXT, odd REAL, valor REAL,
                   voltou REAL, jogos TEXT, PRIMARY KEY(usuario, chave))""")
     db.execute("CREATE TABLE IF NOT EXISTS leituras(usuario INTEGER PRIMARY KEY, lido TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS extensoes_apostas(usuario INTEGER PRIMARY KEY, chave TEXT UNIQUE)")  # a das apostas (planilha/), so do dono
     db.execute("CREATE TABLE IF NOT EXISTS maximos(usuario INTEGER PRIMARY KEY, valor REAL)")
     db.commit()
 
@@ -240,18 +241,21 @@ def clientes(db):
 
 # ---------- extensao do navegador: le o saldo na tela da propria pessoa ----------
 
-def ligar_extensao(db, quem):
-    """Codigo que a pessoa cola na extensao. So serve para mandar saldo; um codigo novo cancela o anterior."""
+def ligar_extensao(db, quem, apostas=False):
+    """Codigo que a pessoa cola na extensao. So serve para mandar saldo e, na do dono, apostas. Um codigo novo cancela o anterior da mesma extensao."""
+    if apostas and not e_dono(db, quem):
+        raise ValueError("Só para o dono do grupo")
     if not url:
         raise ValueError("O app está abrindo. Tente de novo em um minuto")
     chave = secrets.token_urlsafe(32)
-    db.execute("INSERT OR REPLACE INTO extensoes VALUES(?,?)", (quem, resumo(chave)))
+    db.execute(f"INSERT OR REPLACE INTO {'extensoes_apostas' if apostas else 'extensoes'} VALUES(?,?)", (quem, resumo(chave)))
     db.commit()
     return {"codigo": base64.urlsafe_b64encode(f"{url}|{chave}".encode()).decode().rstrip("=")}
 
 
 def dono_da_extensao(db, chave):
-    r = db.execute("SELECT usuario FROM extensoes WHERE chave=?", (resumo(chave or ""),)).fetchone()
+    c = resumo(chave or "")
+    r = db.execute("SELECT usuario FROM extensoes WHERE chave=? UNION SELECT usuario FROM extensoes_apostas WHERE chave=?", (c, c)).fetchone()
     return r and r[0]
 
 
@@ -286,9 +290,10 @@ def dados(db, quem, cfg):
     grupo = db.execute(f"""SELECT *, id IN (SELECT aposta FROM salvas WHERE usuario=?) salva FROM apostas
                           WHERE {ENTRADA} AND inicio>=? ORDER BY inicio LIMIT 1200""", (quem, ini))
     apostas = [{c: v for c, v in a.items() if c != "jogos"} for a in todas(db, quem, cfg["stake"])]
+    ligada = db.execute("SELECT 1 FROM extensoes_apostas WHERE usuario=?", (quem,)).fetchone()
     acesso = tem_acesso(db, quem)  # sem acesso a banca, o app e so o do grupo
     return {"nome": cfg["nome"], "casas": [*cfg["casas"], *(extras(db, quem) if acesso else [])], "apostas": apostas,
-            "banca": banca(db, quem, minhas(db, quem, cfg["stake"])) if acesso else None, "clientes": clientes(db) if e_dono(db, quem) else None,
+            "banca": banca(db, quem, minhas(db, quem, cfg["stake"])) if acesso else None, "clientes": clientes(db) if e_dono(db, quem) else None, "apostasLigadas": bool(ligada),
             "grupo": [dict(aposta(r), salva=bool(r["salva"])) for r in grupo]}
 
 
@@ -722,7 +727,7 @@ def criar_servidor(banco, token, cfg, membro, porta=PORTA):
                         saldo_lido(db, u, d, cfg["stake"])
                         return self.responder(200, {"ok": True})
                     if acao == "extensao":
-                        return self.responder(200, ligar_extensao(db, u))
+                        return self.responder(200, ligar_extensao(db, u, d.get("apostas") is True))
                     if acao == "desligar":
                         db.execute("DELETE FROM extensoes WHERE usuario=?", (u,))
                         db.commit()

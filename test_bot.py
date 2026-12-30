@@ -961,8 +961,8 @@ class MiniApp(unittest.TestCase):
         db.execute("INSERT INTO salvas(usuario,aposta) VALUES(3,1)")
         db.commit()
 
-        def chave(quem):
-            c = json.loads(self.pedir("/api/extensao", {}, assinar(quem))[1])["codigo"]
+        def chave(quem, **d):
+            c = json.loads(self.pedir("/api/extensao", d, assinar(quem))[1])["codigo"]
             return base64.urlsafe_b64decode(c + "=" * (-len(c) % 4)).decode().split("|")[1]
 
         def mandar(k, *apostas):
@@ -977,7 +977,12 @@ class MiniApp(unittest.TestCase):
         jogo = lambda ev, nome, inicio, merc, esc, id_, esporte=67: {"evento": ev, "jogo": nome, "inicio": inicio, "esporte": esporte, "pernas": [{"id": id_, "mercado": merc, "escolha": esc}]}
         ap = lambda n, *jogos, **m: {"chave": f"BR365|{n}", "casa": "BR365", "criada": hora(hours=-3), "situacao": "pendente", "valor": 10, "odd": 2, "voltou": 0, "jogos": list(jogos), **m}
         pontos = lambda ev, nome, **t: jogo(ev, nome, hora(**t), "Pontos", "Austin Reaves (LAL) mais 24,5", 9)
-        k = chave(3)
+        saldo = chave(3)
+        k = chave(3, apostas=True)  # o codigo das apostas nao cancela o do saldo
+        with closing(self.banco()) as outro:
+            self.assertEqual([app.dono_da_extensao(outro, x) for x in (saldo, k, "x")], [3, 3, None])
+        self.assertEqual(self.pedir("/api/extensao", {"apostas": True}, assinar(4))[0], 400)
+        self.assertTrue(dados()["apostasLigadas"])
         banca = dados()["banca"]
         self.assertEqual(mandar(k, ap(1, {**jogo(18, "A x B", None, "Ambas marcam", "Sim", 7), "esporte": 0}),  # a mesma que estava salva: nao repete, e o horario vem do grupo
                                 ap(2, pontos(20, "C x D", hours=-1), pontos(21, "E x F", hours=4)),
