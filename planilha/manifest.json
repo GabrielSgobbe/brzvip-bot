@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BRZVIP - Minhas apostas",
-  "version": "1.6",
+  "version": "1.7",
   "description": "Lê o histórico de apostas e o saldo das casas em que você já está logado, compara com o grupo e monta a planilha. Não vê senha e não aposta.",
   "icons": {"128": "logo.png"},
   "action": {"default_title": "Minhas apostas"},
@@ -20,6 +20,8 @@
     },
     {"matches": ["https://*.jogada7.fun/*", "https://*.jogada7-1.fun/*"], "js": ["gancho-jogada7.js"], "world": "MAIN", "run_at": "document_start"},
     {"matches": ["https://*.jogada7.fun/*", "https://*.jogada7-1.fun/*"], "js": ["ponte.js"], "run_at": "document_start"},
-    {"matches": ["https://*.br365.cyou/*", "https://*.br365.xyz/*", "https://*.br365.io/*", "https://*.99play.io/*", "https://*.velvetspin.fun/*", "https://*.velvetspin.live/*", "https://*.beetou.fun/*", "https://*.betou.fun/*", "https://*.betarobet.com/*", "https://*.betaro.co/*", "https://*.forbet.me/*", "https://*.forbet.live/*", "https://*.jogada7.fun/*", "https://*.jogada7-1.fun/*"], "js": ["saldo.js"]}
+    {"matches": ["https://*.bingoemcasa19.com/*"], "js": ["gancho-bingo.js"], "world": "MAIN", "all_frames": true, "run_at": "document_start"},
+    {"matches": ["https://*.bingoemcasa19.com/*"], "js": ["ponte.js"], "all_frames": true, "run_at": "document_start"},
+    {"matches": ["https://*.br365.cyou/*", "https://*.br365.xyz/*", "https://*.br365.io/*", "https://*.99play.io/*", "https://*.velvetspin.fun/*", "https://*.velvetspin.live/*", "https://*.beetou.fun/*", "https://*.betou.fun/*", "https://*.betarobet.com/*", "https://*.betaro.co/*", "https://*.forbet.me/*", "https://*.forbet.live/*", "https://*.jogada7.fun/*", "https://*.jogada7-1.fun/*", "https://*.bingoemcasa19.com/*"], "js": ["saldo.js"]}
   ]
 }

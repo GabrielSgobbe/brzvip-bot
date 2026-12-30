@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import hmac
 import json
+import re
 import tempfile
 import threading
 import time
@@ -1082,6 +1083,11 @@ class MiniApp(unittest.TestCase):
         for c in CFG["casas"]:
             self.assertRegex(casas, rf"(?m)^  '?{c}'?: ", "casa nova no grupo: inclua na planilha/")
             self.assertIn(f"https://*.{valor.site(c).split('//')[1]}/*", sites)
+        for site in re.findall(r"site: 'https://(?:www\.)?([^']+)'", casas):  # tambem as que nao saem no grupo
+            self.assertIn(f"https://*.{site}/*", sites)
+        for gancho in re.findall(r"gancho: '([^']+)'", casas):
+            self.assertIn(gancho, sites)
+            self.assertTrue((pasta / gancho).exists())
 
     def test_odds_do_grupo_para_a_extensao(self):
         self.addCleanup(setattr, app, "url", app.url)

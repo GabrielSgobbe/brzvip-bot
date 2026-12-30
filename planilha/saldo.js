@@ -5,7 +5,7 @@ function dinheiro(el) {
   const m = /^(?:R\$\s*)?(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})$/.exec((el?.innerText || '').replace(/\u00a0/g, ' ').trim());
   return m ? Number(m[1].replace(/\./g, '') + '.' + m[2]) : null;
 }
-function procurar() {  // no topo, um valor sozinho ao lado de "Saldo" ou "Depositar". Dois valores diferentes: nao adivinha
+function procurar() {  // no topo, um valor sozinho ao lado de "Saldo", "Depositar" ou "Carteira". Dois valores diferentes: nao adivinha
   const textos = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), achados = [];
   while (textos.nextNode()) {
     if (!/\d,\d{2}\s*$/.test(textos.currentNode.data)) continue;
@@ -15,7 +15,7 @@ function procurar() {  // no topo, um valor sozinho ao lado de "Saldo" ou "Depos
       const t = pai.innerText || '';
       if (t.length > 80) break;
       if (/b[oô]nus/i.test(t)) break;
-      if (/saldo|dep[oó]sit/i.test(t)) { achados.push(e); break; }
+      if (/saldo|dep[oó]sit|carteira/i.test(t)) { achados.push(e); break; }
     }
   }
   return new Set(achados.map(dinheiro)).size === 1 ? achados[0] : null;

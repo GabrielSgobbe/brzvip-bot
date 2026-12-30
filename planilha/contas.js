@@ -8,6 +8,7 @@ const CASAS = {
   Betaro: {re: /^betaro(bet)?$/, site: 'https://betarobet.com', planilha: 'BETARO'},
   Jogada7: {re: /^jogada7(-\d+)?$/, site: 'https://jogada7.fun', planilha: 'JOGADA7', arrumar: arrumarJ7, gancho: 'gancho-jogada7.js', paginas: ['/apostas']},
   Forbet: {re: /^forbet$/, site: 'https://forbet.me', planilha: 'FORBET', paginas: ['/esportes/minhas-apostas']},  // nao sai no grupo; a pessoa usa
+  BingoEmCasa: {re: /^bingoemcasa\d*$/, site: 'https://www.bingoemcasa19.com', planilha: 'BINGO EM CASA', arrumar: arrumarBingo, gancho: 'gancho-bingo.js', quadros: true, paginas: ['/pt-BR/sb/my-bets']},  // idem; o numero do endereco muda
 };
 const completar = c => { c.arrumar ??= arrumar; c.gancho ??= 'gancho.js'; c.paginas ??= ['/sports?bt-path=%2Fbets#/betHistory']; return c; };
 Object.values(CASAS).forEach(completar);
@@ -15,7 +16,7 @@ function juntarExtras(extras = {}) {  // casas que a pessoa colocou pelo link: {
   for (const c in CASAS) if (CASAS[c].extra) delete CASAS[c];
   for (const [nome, site] of Object.entries(extras)) {
     const rotulo = siteDe(new URL(site).hostname).split('.')[0];
-    if (!CASAS[nome]) CASAS[nome] = completar({re: new RegExp(`^${rotulo.replace(/[^a-z0-9]/g, '\\$&')}$`), site, planilha: nome.toUpperCase(), extra: true});
+    if (!CASAS[nome] && !casaDe(new URL(site).hostname)) CASAS[nome] = completar({re: new RegExp(`^${rotulo.replace(/[^a-z0-9]/g, '\\$&')}$`), site, planilha: nome.toUpperCase(), extra: true});
   }
 }
 const siteDe = host => host.split('.').slice(/\.(com|bet|net|org)\.br$/.test(host) ? -3 : -2).join('.');
@@ -65,6 +66,27 @@ function arrumarJ7(b, casa) {
       evento: num(g.matchId), inicio: quandoComeca(g.start ?? g.startsAt), esporte: 0, jogo: [nome(g.teams?.home ?? g.home), nome(g.teams?.away ?? g.away)].filter(Boolean).join(' x '),
       pernas: (g.legs || []).map(l => ({id: 'j7:' + String(l.key ?? '').split('|').slice(1).join('|'), mercado: String(l.market ?? '').trim(), escolha: String(l.label ?? '').trim()})),
     })),
+  };
+}
+// 0 em aberto, 1 perdida, 2 ganha, 3 empate, 4 cancelada, 6 retirada, 16 perdeu metade, 17 ganhou metade, 32 cashout. Recusada ou ainda em analise nao e aposta
+const SIT_BINGO = {0: 'pendente', 1: 'red', 2: 'green', 3: 'devolvida', 4: 'devolvida', 6: 'devolvida', 16: 'red', 17: 'green', 32: 'cashout'};
+function arrumarBingo(b, casa) {
+  const id = b?.BetTicketId || b?.PurchaseTicketId, situacao = b?.IsPartialCashOut ? 'cashout' : SIT_BINGO[b?.BetStatusId], pago = num(b?.TotalStake || b?.Stake);
+  if (!id || !situacao || !b.CreationDate || isNaN(instante(String(b.CreationDate))) || !Array.isArray(b.Selections) || !(pago > 0)) return null;
+  const gratis = !!b.FreeBet && !b.FreeBet.IsRiskFreeBet, valor = gratis ? 0 : pago, odd = num(b.BetTrueOdds) || b.Selections.reduce((t, s) => t * (num(s.SelectionTrueOdds) || 1), 1);
+  const cheio = num(b.Gain) + num(b.ComboBonus?.Gain) || pago * (gratis ? odd - 1 : odd), veio = num(b.CurrentBetBalance);
+  const voltou = {16: veio || valor / 2, 17: veio || (cheio + valor) / 2}[b.BetStatusId] ?? {green: veio || cheio, red: 0, cashout: veio, devolvida: veio || valor, pendente: 0}[situacao];
+  return {
+    chave: casa + '|' + id, casa, id: String(b.PurchaseTicketId || id), criada: String(b.CreationDate), situacao, valor, odd, gratis,
+    voltou: centavos(voltou), possivel: situacao === 'pendente' ? centavos(cheio) : 0,
+    jogos: b.Selections.map(s => {
+      const futebol = s.EnSportName === 'Soccer', mercado = String(s.MarketName ?? '').trim();
+      // os nomes que o placar ao vivo do app conhece
+      const p = {id: String(s.SelectionId ?? ''), mercado: futebol && s.EnMarketName === 'Total Goals O/U' ? 'Total de gols' : futebol && mercado === 'Resultado Final' ? 'Vencedor do encontro' : mercado,
+        escolha: String(s.SelectionName ?? '').trim().replace(/(\d)\.(\d)/g, '$1,$2')};
+      return {evento: String(s.EventId ?? 0), inicio: quandoComeca(s.StartEventDate), esporte: {Soccer: 66, Basketball: 67}[s.EnSportName] || 0,  // evento em texto: o numero nao cabe no JavaScript
+        jogo: s.Team2name ? `${s.Team1name} x ${s.Team2name}` : String(s.EventName ?? ''), pernas: [{...p, escolha: time(p, s.EventName)}]};
+    }),
   };
 }
 function time(p, jogo) {  // algumas casas escrevem 1/X/2 no lugar do time
