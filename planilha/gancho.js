@@ -4,11 +4,11 @@
   const HISTORICO = /^https:\/\/[^/]*\.biahosted\.com\/.*\/WidgetReports\/widget(Expanded)?BetHistory(\?|$)/i;
   // os mesmos grupos que o site usa: em aberto e resolvidas. 14 = cashout parcial
   const GRUPOS = [[0, 10, 3, 17, 20, 14], [1, 8, 21, 2, 4, 18]];
-  const POR_PAGINA = 20, MAX_PAGINAS = 100;
+  const MAX_PAGINAS = 100;
   const buscar = window.fetch.bind(window);
   let lendo = false, ultima = 0;
 
-  async function ler(url, cabecalhos, corpo) {
+  async function ler(url, cabecalhos, corpo, resposta) {
     if (lendo || Date.now() - ultima < 15000) return;
     let base;
     try { base = JSON.parse(corpo); } catch { return; }
@@ -20,8 +20,9 @@
     let completo = true;
     try {
       for (const statuses of GRUPOS) for (let pageNumber = 1; ; pageNumber++) {
+        // sempre 10 por pagina, como o site: com 20 a casa responde uma lista vazia, sem erro
         const r = await buscar(url, {method: 'POST', headers: cabecalhos,
-          body: JSON.stringify({...base, dateFrom: de.toISOString(), dateTo: ate.toISOString(), liveOnly: false, statuses, pageNumber, pageSize: POR_PAGINA})});
+          body: JSON.stringify({...base, dateFrom: de.toISOString(), dateTo: ate.toISOString(), liveOnly: false, statuses, pageNumber, pageSize: 10})});
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const d = await r.json();
         if (!Array.isArray(d.bets)) throw new Error('formato');
@@ -30,6 +31,7 @@
         if (pageNumber >= MAX_PAGINAS) { completo = false; break; }
       }
     } catch { completo = false; }
+    try { if (!apostas.length && JSON.parse(resposta).bets.length) completo = false; } catch {}  // a pagina mostrou aposta e aqui veio vazio: tem algo errado
     lendo = false;
     if (completo) ultima = Date.now();
     window.postMessage({brzvip: 'apostas', apostas, completo}, location.origin);
@@ -41,7 +43,7 @@
     let copia;
     try { copia = new Request(alvo instanceof Request ? alvo.clone() : alvo, opcoes); } catch {}
     const r = await buscar(alvo, opcoes);
-    if (r.ok && copia?.method === 'POST') copia.text().then(t => ler(url, Object.fromEntries(copia.headers), t)).catch(() => {});
+    if (r.ok && copia?.method === 'POST') Promise.all([copia.text(), r.clone().text()]).then(([t, d]) => ler(url, Object.fromEntries(copia.headers), t, d)).catch(() => {});
     return r;
   };
 
@@ -52,7 +54,7 @@
   X.send = function (corpo) {
     const p = pedidos.get(this);
     if (p && HISTORICO.test(p.url) && /^post$/i.test(p.metodo) && typeof corpo === 'string')
-      this.addEventListener('load', () => { if (this.status === 200) ler(p.url, p.cab, corpo); });
+      this.addEventListener('load', () => { if (this.status === 200) ler(p.url, p.cab, corpo, typeof this.response === 'string' ? this.response : JSON.stringify(this.response)); });
     return send.call(this, corpo);
   };
 })();

@@ -84,7 +84,7 @@ anterior em `~/copias`, troca os arquivos, reinicia e volta sozinho se o bot nã
 | `cartao.py`, `casas/`, `fontes/` | imagens dos cartões |
 | `app.py`, `app.html` | mini app, banca e clientes |
 | `extensao/` | extensão do navegador que lê o saldo; não vai para o servidor |
-| `planilha/` | extensão pessoal que lê o histórico das casas, compara com o grupo (`/api/grupo`, só o dono) e monta a planilha; não aparece no grupo nem no app, e não vai para o servidor |
+| `planilha/` | extensão pessoal que lê o histórico das casas, e o saldo das casas (inclusive casa nova colocada pelo link), compara com o grupo (`/api/grupo`, só o dono) e gera PDF e Excel; não aparece no grupo nem no app, e não vai para o servidor |
 | `publicar.py`, `servidor/` | publicação |
 
 O grupo em que o bot está ativo fica no `bot.db`, não no código.
