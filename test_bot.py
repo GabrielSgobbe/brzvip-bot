@@ -168,6 +168,10 @@ class Resultados(unittest.TestCase):
                             (tenta.format(3), "Landry Shamet (NYK) mais 5,5", "green"), (tenta.format(2), "Landry Shamet (NYK) mais 11,5", "red")):
             self.assertEqual(p(m, e), certo, (m, e))
         self.assertIsNone(p(duplo, "Fulano Silva (NYK)"))
+        cs[0]["winner"], cs[1]["winner"] = True, False
+        vence = lambda e: r._perna_nba({"mercado": "Vencedor do jogo", "escolha": e}, jogo)  # como a Jogada7 escreve
+        self.assertEqual((vence("LA Lakers"), vence("New York Knicks")), ("green", "red"))
+        self.assertTrue(r.mesmo_nome("Alexandre Sarr", "Alex Sarr") and r.mesmo_nome("Nicolas Claxton", "Nic Claxton"))
 
     def test_um_tempo_e_primeiro_gol(self):
         def p(m, e, casa=(1, 0), fora=(0, 2), nome="STATUS_FULL_TIME", vivo=False):
@@ -552,6 +556,25 @@ class Fluxo(unittest.TestCase):
             self.assertIn("RED", self.tg.msgs[2][1]["text"])
             bot.conferir(self.db, self.tg)
         self.assertEqual(len(self.tg.msgs), 3)  # so uma vez
+
+    def test_cartao_decidido_cedo_vai_ate_o_placar_final(self):
+        bot.gravar(self.db, "chat", 7)
+        bot.gravar(self.db, "topico_resultados", 60)
+        for i, horas in ((1, 2), (2, 30)):  # um jogo de agora e um cartao que tinha ficado parado ontem
+            ini = (bot.agora() - timedelta(hours=horas)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            self.db.execute("INSERT INTO apostas(id,chave,criada,inicio,jogo,esporte,pernas,casas,odd,selo,rec,stake,msg,texto,botoes,status,avisada,revista) "
+                            "VALUES(?,?,?,?,?,67,'[{\"mercado\":\"M\",\"escolha\":\"E\"}]','BR365',1.5,'Golden Boost','cheia',50,?,'X','[]','green','green',1)", (i, f"9:{i}", ini, ini, f"A{i} vs. B", 50 + i))
+            bot.gravar(self.db, f"cartao:A{i} vs. B:{ini}", json.dumps({"msg": 30 + i, "vivo": True, "visto": "x", "so_valor": True}))
+        fase = {"A1 vs. B": "vivo", "A2 vs. B": "final"}
+        sit = lambda j, i, e, aps: {"fase": fase[j], "tempo": "", "times": [["A", "98", None], ["B", "96", None]], "pernas": [[None] for _ in aps]}
+        with mock.patch.object(r, "situacao", sit), mock.patch.object(r, "apurar", lambda a: "green"):
+            bot.conferir(self.db, self.tg)
+            self.assertEqual([(m, d["message_id"]) for m, d in self.tg.msgs], [("editMessageText", 31), ("editMessageText", 32)])  # placar anda; o de ontem fecha em silencio
+            fase["A1 vs. B"] = "final"
+            bot.conferir(self.db, self.tg)
+            self.assertEqual([m for m, _ in self.tg.msgs[2:]], ["sendMessage", "deleteMessage"])
+            bot.conferir(self.db, self.tg)
+        self.assertEqual(len(self.tg.msgs), 4)  # fechou: nao mexe mais
 
     def test_cartao_antigo_muda_de_aba(self):
         ini = (bot.agora() - timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%SZ")

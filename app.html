@@ -317,7 +317,7 @@ const TELAS = {
   vivo() {
     if (!V) return botaoTela() + '<p class="vazio">Buscando seus jogos…</p>';
     const l = V.jogos || [], ab = [...new Map(l.flatMap(j => j.apostas).filter(a => a.status === 'pendente' && !a.previa).map(a => [a.tipo + a.id, a])).values()], grupo = (t, f) => { const g = l.filter(j => f.includes(j.fase)); return g.length ? `<h2 style="margin:18px 2px 10px">${t} <small>${g.length}</small></h2>` + g.map(jogoVivo).join('') : ''; };
-    return botaoTela() + `<p class="rot" style="margin:0 2px 12px" role="status">${V.erro ? '⚠️ ' + esc(V.erro) : 'Atualiza sozinho a cada 15 segundos · ' + V.hora.toLocaleTimeString('pt-BR') + (V.lidas ? '<br>Casas lidas ' + haQuanto(V.lidas) : '')}</p>` +
+    return botaoTela() + `<p class="rot" style="margin:0 2px 12px" role="status">${V.erro ? '⚠️ ' + esc(V.erro) : 'Atualiza sozinho a cada 15 segundos · ' + V.hora.toLocaleTimeString('pt-BR') + (V.lidas ? '<br>Casas lidas ' + haQuanto(V.lidas) + (Date.now() - new Date(V.lidas) > 36e5 ? '<br>⚠️ <b>Apostas novas não estão chegando.</b> Abra o navegador no computador para ler as casas.' : '') : '')}</p>` +
       (ab.length ? `<div class="dupla">${bloco('Em aberto', rs(ab.reduce((t, a) => t + a.stake, 0)))}${bloco('Se todas baterem', rs(ab.reduce((t, a) => t + a.stake * a.odd, 0)), 'bom')}</div>` : '') +
       (l.length || V.erro ? grupo('Jogos agora', ['vivo', 'sem']) + grupo('Ainda vão começar', ['antes']) + grupo('Terminaram', ['final'])
         : '<p class="vazio">Nenhuma aposta sua em aberto ou com jogo nas últimas horas. Salve uma entrada do grupo e ela aparece aqui.</p><button class="lancar" data-ir="salvar">Ver entradas do grupo</button>'); },

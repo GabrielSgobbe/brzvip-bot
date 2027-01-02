@@ -22,7 +22,8 @@ LIGAS = {66: "soccer/all", 67: "basketball/nba"}
 VAZIAS = {"fc", "cf", "sc", "ac", "cd", "ud", "afc", "de", "da", "do", "the", "jr", "ii", "iii"}
 APELIDOS = {"utd": "united", "qpr": "queens park rangers", "wolves": "wolverhampton", "west brom": "west bromwich", "westham": "west ham",
             "stade brestois": "brest", "olympique lyonnais": "lyon", "inter milan": "internazionale",
-            "la lakers": "los angeles lakers", "ny knicks": "new york knicks", "hearts": "heart of midlothian", "al sakandary": "alexandria"}  # como a casa escreve -> como a ESPN escreve
+            "la lakers": "los angeles lakers", "ny knicks": "new york knicks", "hearts": "heart of midlothian", "al sakandary": "alexandria",
+            "alexandre sarr": "alex sarr", "nicolas claxton": "nic claxton"}  # como a casa escreve -> como a ESPN escreve
 
 
 _paginas = {}  # endereco -> (hora, conteudo): varias entradas do mesmo jogo fazem uma consulta so
@@ -280,7 +281,7 @@ def _perna_nba(perna, resumo):
             return _res("green" if meio[0][1] == meio[1][1] else "red", passou(2))
         v = [(n, meio[1 - i][1]) for i, (t, n) in enumerate(meio) if mesmo_nome(perna["escolha"], t)]
         return _res("green" if v[0][0] > v[0][1] else "red", passou(2)) if len(v) == 1 else None
-    if perna["mercado"].startswith("Vencedor (incluindo"):
+    if perna["mercado"].startswith(("Vencedor (incluindo", "Vencedor do jogo")):  # o segundo e da Jogada7
         v = [c for c in resumo["header"]["competitions"][0]["competitors"]
              if mesmo_nome(perna["escolha"], c["team"]["displayName"])]
         return ("green" if v[0].get("winner") else "red") if len(v) == 1 else None

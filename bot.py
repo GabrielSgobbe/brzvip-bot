@@ -502,8 +502,9 @@ def apagar_cartoes(db, tg, chaves):
     db.commit()
 
 
-def mostrar_jogo(db, tg, k, rs, c, velhos=()):
+def mostrar_jogo(db, tg, k, rs, c, velhos=(), tarde=False):
     """Um cartao por jogo, na aba Resultados. Durante o jogo ele e editado em silencio; no fim sai um novo, que toca o aviso, no lugar do antigo.
+    Com 'tarde' (jogo de muitas horas atras) o final tambem entra em silencio, no mesmo cartao.
     'velhos' sao os cartoes que sairam nas abas de alerta, antes de existir a Resultados: mudam de aba em silencio."""
     antes = json.loads(ler(db, k) or "null")
     visto = json.dumps([dict(c, relogio=None), len(rs)], ensure_ascii=False)  # so o relogio ter andado nao vale uma edicao
@@ -514,7 +515,7 @@ def mostrar_jogo(db, tg, k, rs, c, velhos=()):
         import cartao
         foto = cartao.jogo(dict(c, linhas=c["linhas"][:10]))
     vivo = c["fase"] == "vivo"
-    if antes and (vivo or not antes["vivo"]):
+    if antes and (vivo or tarde or not antes["vivo"]):
         gravar(db, k, json.dumps({"msg": antes["msg"], "vivo": vivo, "visto": visto, "so_valor": True}))
         editar(db, tg, antes, texto, [], foto)
         return
@@ -530,6 +531,7 @@ def acompanhar(db, tg):
     """Na aba Resultados, o cartao do jogo, do 'em andamento' ate o green, red ou devolvida. O alerta so e editado com a situacao, sem mensagem nova.
     So as Odds de valor (Golden Boost) tem cartao; as outras turbinadas, que incluem toda a Jogada7, mostram o resultado no proprio alerta.
     Cartao de antes dessa regra (sem 'so_valor') que tenha turbinada e refeito sem ela, ou apagado se so tinha turbinada.
+    O cartao 'em andamento' com tudo decidido continua ate o placar final: as odds costumam bater antes de o jogo acabar.
     'avisada' guarda a ultima situacao escrita no alerta; o que falhar no Telegram sai na proxima volta.
     Devolve quantos cartoes estao com o jogo rolando."""
     ao_vivo = 0
@@ -538,8 +540,10 @@ def acompanhar(db, tg):
     for r in db.execute(f"""SELECT * FROM apostas WHERE {app.ENTRADA} AND ((status='pendente' AND inicio<=? AND inicio>?)
                             OR (status IN ('green','red','anulada') AND avisada IS NOT status)
                             OR EXISTS(SELECT 1 FROM estado WHERE k IN (?||jogo||':'||inicio, ?||jogo||':'||inicio))
+                            OR (status IN ('green','red','anulada') AND inicio>? AND EXISTS(SELECT 1 FROM estado
+                                WHERE k='cartao:'||jogo||':'||inicio AND v LIKE '%"vivo": true%'))
                             OR (selo IS NOT 'Golden Boost' AND status!='sem_resultado' AND EXISTS(SELECT 1 FROM estado
-                                WHERE k='cartao:'||jogo||':'||inicio AND v NOT LIKE '%"so_valor"%'))) ORDER BY id""", (iso(0), iso(6), *antigas)).fetchall():
+                                WHERE k='cartao:'||jogo||':'||inicio AND v NOT LIKE '%"so_valor"%'))) ORDER BY id""", (iso(0), iso(6), *antigas, iso(96))).fetchall():
         jogos.setdefault((r["jogo"], r["inicio"]), r)
     for (jogo, inicio), um in jogos.items():
         rs = [no_maximo(r) for r in db.execute(f"SELECT * FROM apostas WHERE jogo=? AND inicio=? AND {app.ENTRADA} "
@@ -563,7 +567,7 @@ def acompanhar(db, tg):
             if any(r["status"] != "pendente" for r in do_cartao) or (ouro and sit and sit["fase"] == "vivo"):
                 ao_vivo += bool(sit and sit["fase"] == "vivo")
                 so_ouro = sit and dict(sit, pernas=[sit["pernas"][i] for i in ouro])
-                mostrar_jogo(db, tg, chave, do_cartao, dados_do_cartao(do_cartao, so_ouro), velhos)
+                mostrar_jogo(db, tg, chave, do_cartao, dados_do_cartao(do_cartao, so_ouro), velhos, inicio < iso(6))
         except Exception as e:  # um jogo com problema nao segura os outros
             log.warning("cartao do jogo falhou %s: %r", jogo, e)
             continue
